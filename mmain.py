@@ -22,6 +22,7 @@ BAR = "4H"                  # K 线周期
 LIMIT = 300                 # 取多少根 K 线（OKX 上限 300）
 MIN_CONSECUTIVE = 16        # 连续同色柱至少多少根才算信号
 MIN_VOL_3D = 10_000_000     # 近 3 天成交额下限（USDT），低于它的不推送
+MIN_VOL_24H = 1_000_000      # 最近 24 小时成交额下限（USDT），低于它的不推送
 FLIP_MAX_AGE = 3            # 刚转色：转色后不超过几根
 FLIP_MIN_PREV = 16          # 刚转色：转色前至少连续同色几根
 SHOW_PER_GROUP = 12         # 每组最多显示几个（其余见日志）
@@ -123,11 +124,12 @@ def analyze(df):
         return None
 
     # 成交额：4H 线每天 6 根，近 2 天 = 12 根，近 3 天 = 18 根
-    vol_2d, vol_3d = q[-12:].sum(), q[-18:].sum()
+    vol_24h, vol_2d, vol_3d = q[-6:].sum(), q[-12:].sum(), q[-18:].sum()
     prev = q[-60:-18].sum()                      # 再往前 7 天
     ratio = (vol_3d / 3) / (prev / 7) if prev > 0 else float("nan")
-    info = {"count": count, "sign": sign, "vol_2d": vol_2d, "vol_3d": vol_3d,
-            "ratio": ratio, "low_vol": vol_3d < MIN_VOL_3D}
+    info = {"count": count, "sign": sign, "vol_24h": vol_24h,
+            "vol_2d": vol_2d, "vol_3d": vol_3d, "ratio": ratio,
+            "low_vol": (vol_3d < MIN_VOL_3D or vol_24h < MIN_VOL_24H)}
 
     # 类型一：连续同色柱
     if count >= MIN_CONSECUTIVE:
@@ -167,7 +169,8 @@ def short(inst):
 
 def vol_text(r):
     rt = "" if np.isnan(r["ratio"]) else f"（日均为前7天的{r['ratio']:.1f}倍）"
-    return f"成交额：近2天 {fmt_usd(r['vol_2d'])}U，近3天 {fmt_usd(r['vol_3d'])}U{rt}"
+    return (f"成交额：近24小时 {fmt_usd(r['vol_24h'])}U，近2天 {fmt_usd(r['vol_2d'])}U，"
+            f"近3天 {fmt_usd(r['vol_3d'])}U{rt}")
 
 
 def streak_line(r):
@@ -200,7 +203,7 @@ def build_report(results, total, n_low):
     n_green = len(streaks) - n_red
 
     parts = [f"共扫描 {total} 个合约｜连续同色 ≥{MIN_CONSECUTIVE} 根：红 {n_red}、绿 {n_green}｜"
-             f"成交额不足已过滤 {n_low} 个（近3天 <{fmt_usd(MIN_VOL_3D)}U）"]
+             f"成交额不足已过滤 {n_low} 个（近24小时 <{fmt_usd(MIN_VOL_24H)}U 或近3天 <{fmt_usd(MIN_VOL_3D)}U）"]
 
     parts.append(f"## 🔄 刚转色（{len(flips)}）")
     parts.append("\n".join(flip_line(r) for r in flips[:SHOW_PER_GROUP]) if flips else "无")
