@@ -34,6 +34,10 @@ jobs:
         env:
           GH_READ_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python research/v2_reversal_early_warning.py
+      - name: Score original V2 signals with provisional second-stage framework
+        env:
+          GH_READ_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python research/v2_stage2_provisional_scoring.py
       - uses: actions/upload-artifact@v4
         with:
           name: v2-1h-entry-exit-backtest
@@ -44,5 +48,7 @@ jobs:
             v2_reversal_early_warning_path.csv
             v2_reversal_early_warning_pairs.csv
             v2_reversal_early_warning_summary.json
+            v2_stage2_provisional_scores.csv
+            v2_stage2_provisional_scores_summary.json
           if-no-files-found: error
           retention-days: 14
