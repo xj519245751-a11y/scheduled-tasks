@@ -97,7 +97,8 @@ def main():
                     f4=indicators(c4,asof,H4)
                     if f1["trend"]=="INSUFFICIENT" or f4["trend"]=="INSUFFICIENT": continue
                     row={"symbol":symbol,"pair_no":pair_no,"original_direction":a["direction"],
-                         "first_rule_version":a.get("rule_version","V2_UNKNOWN"),"flip_rule_version":b.get("rule_version","V2_UNKNOWN"),\n                         "first_signal_utc":a["reported_utc"],"flip_signal_utc":b["reported_utc"],
+                         "first_rule_version":a.get("rule_version","V2_UNKNOWN"),"flip_rule_version":b.get("rule_version","V2_UNKNOWN"),
+                                                  "first_signal_utc":a["reported_utc"],"flip_signal_utc":b["reported_utc"],
                          "snapshot_utc":iso(asof),"hours_until_flip":round((end-asof)/H1,3),
                          "h1_trend":f1["trend"],"h1_rsi14":f1["rsi14"],"h1_macd_hist":f1["macd_hist"],
                          "h1_macd_sign":f1["macd_sign"],"h1_macd_streak":f1["macd_streak"],
