@@ -80,7 +80,11 @@ def main():
                 base_h1=first["h1"]["trend"]==("BULL" if direction==1 else "BEAR")
                 base_h4=first["h4"]["trend"]==("BULL" if direction==1 else "BEAR")
                 later=snapshots[1:]
-                rsi_hit=next((x for x in later if first["h1"]["rsi14"] is not None and x["h1"]["rsi14"] is not None and (x["h1"]["rsi14"]-first["h1"]["rsi14"])*direction<=-5),None)
+                rsi_deltas=[(x["h1"]["rsi14"]-first["h1"]["rsi14"])*direction for x in later if first["h1"]["rsi14"] is not None and x["h1"]["rsi14"] is not None]
+                max_rsi_adverse=max([0.0]+[-z for z in rsi_deltas])
+                rsi_hit_5=max_rsi_adverse>=5
+                rsi_hit_10=max_rsi_adverse>=10
+                rsi_hit_15=max_rsi_adverse>=15
                 macd_hit=next((x for x in later if x["h1"]["macd_sign"]==-direction),None) if base_macd else None
                 h1_hit=next((x for x in later if x["h1"]["trend"]==("BEAR" if direction==1 else "BULL")),None) if base_h1 else None
                 h4_hit=next((x for x in later if x["h4"]["trend"]==("BEAR" if direction==1 else "BULL")),None) if base_h4 else None
@@ -90,7 +94,7 @@ def main():
                     "baseline_lag_minutes":round((first["asof"]-start)/60000,2),
                     "baseline_h1_macd_aligned":base_macd,"baseline_h1_trend_aligned":base_h1,
                     "baseline_h4_trend_aligned":base_h4,
-                    "rsi_adverse_5":rsi_hit is not None,"rsi_lead_hours":lead(rsi_hit),
+                    "max_rsi_adverse_points":round(max_rsi_adverse,3),"rsi_adverse_5":rsi_hit_5,"rsi_adverse_10":rsi_hit_10,"rsi_adverse_15":rsi_hit_15,
                     "h1_macd_flip":macd_hit is not None,"h1_macd_lead_hours":lead(macd_hit),
                     "h1_trend_flip":h1_hit is not None,"h1_trend_lead_hours":lead(h1_hit),
                     "h4_trend_flip":h4_hit is not None,"h4_trend_lead_hours":lead(h4_hit)})
@@ -107,7 +111,7 @@ def main():
              "status_counts":df["status"].value_counts().to_dict(),
              "outcome_counts":valid["outcome"].value_counts().to_dict(),
              "indicators":{},"method":"Actual alert-time; first complete 1H close after alert; positive outcome = opposite V2 flip within 24h; controls require full 24h follow-up."}
-    for label,col in (("H1_RSI_adverse_5","rsi_adverse_5"),("H1_MACD_flip","h1_macd_flip"),
+    for label,col in (("H1_RSI_adverse_5","rsi_adverse_5"),("H1_RSI_adverse_10","rsi_adverse_10"),("H1_RSI_adverse_15","rsi_adverse_15"),("H1_MACD_flip","h1_macd_flip"),
                       ("H1_trend_flip","h1_trend_flip"),("H4_trend_flip","h4_trend_flip")):
         flags=valid[col].fillna(False).astype(bool)
         tp=int(((valid.outcome=="REVERSAL_24H") & flags).sum())
