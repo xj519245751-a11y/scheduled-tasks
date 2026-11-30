@@ -30,6 +30,10 @@ jobs:
         env:
           GH_READ_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python research/v2_entry_exit_backtest.py
+      - name: Analyze point-in-time V2 reversal warning paths
+        env:
+          GH_READ_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python research/v2_reversal_early_warning.py
       - uses: actions/upload-artifact@v4
         with:
           name: v2-1h-entry-exit-backtest
@@ -37,5 +41,8 @@ jobs:
             v2_entry_exit_backtest.csv
             v2_entry_exit_backtest_summary.csv
             v2_entry_exit_backtest_summary.json
+            v2_reversal_early_warning_path.csv
+            v2_reversal_early_warning_pairs.csv
+            v2_reversal_early_warning_summary.json
           if-no-files-found: error
           retention-days: 14
