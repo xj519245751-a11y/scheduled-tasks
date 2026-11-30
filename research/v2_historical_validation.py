@@ -4,7 +4,14 @@ import requests, pandas as pd
 
 REPO = "xj519245751-a11y/scheduled-tasks"
 TOKEN = os.environ["GH_READ_TOKEN"]
-V2_JOBS = [139037809413,139744969971,140077597378,140356900850,140645513601,140890739359,141032947823,141244209462,141404649608,141669280835]
+V2_JOBS = [137512229953,137935783000,138315317525,139037809413,139744969971,140077597378,140356900850,140645513601,140890739359,141032947823,141244209462,141404649608,141669280835]
+RULE_VERSION_BY_JOB = {
+    137512229953:"V2_1_3D_VOLUME_FLIP",137935783000:"V2_1_3D_VOLUME_FLIP",138315317525:"V2_1_3D_VOLUME_FLIP",
+    139037809413:"V2_1_3D_VOLUME_FLIP",139744969971:"V2_1_3D_VOLUME_FLIP",140077597378:"V2_1_3D_VOLUME_FLIP",
+    140356900850:"V2_1_3D_VOLUME_FLIP",140645513601:"V2_1_3D_VOLUME_FLIP",140890739359:"V2_1_3D_VOLUME_FLIP",
+    141032947823:"V2_1_3D_VOLUME_FLIP",141244209462:"V2_1_3D_VOLUME_FLIP",141404649608:"V2_1_3D_VOLUME_FLIP",
+    141669280835:"V2_2_24H_3D_VOLUME_FLIP"
+}
 BASE_JOBS = [138888893784,139268264046,139601384173,139954999747,140239936880,140544069631,140794539371,140985496025,141139956128,141358571943,141522594371]
 JOBS = BASE_JOBS + V2_JOBS
 HORIZONS = (1,4,8,24,48,72)
@@ -39,7 +46,7 @@ def parse_events():
             elif detail.startswith("绿"): direction="SHORT"
             else: continue
             kind="flip" if "转多" in detail or "转空" in detail else "streak"
-            out.append({"source":"V2","job_id":job,"symbol":m.group(2),
+            out.append({"source":"V2","rule_version":RULE_VERSION_BY_JOB.get(job,"V2_UNKNOWN"),"job_id":job,"symbol":m.group(2),
                         "observed_utc":datetime.fromisoformat(m.group(1).replace("Z","+00:00")).isoformat(),
                         "reported_utc":datetime.fromisoformat(m.group(1).replace("Z","+00:00")).isoformat(),
                         "direction":direction,"signal_type":kind,"signal_detail":detail,"source_bar_policy":"CLOSED_4H_CANDLES_ONLY"})
