@@ -62,10 +62,16 @@ def build_pairs(events):
     return rows
 
 def main():
-    events=[e for e in base.parse_events() if e.get("source")=="V2"]
-    if not events: raise RuntimeError("No V2 events; refusing empty result")
-    starts={j:base.run_start_for_job(j) for j in sorted({e["job_id"] for e in events})}
-    for e in events: e["run_started_utc"]=starts[e["job_id"]].isoformat()
+    # Reuse V2 event rows from the preceding entry/exit backtest. The feature
+    # timestamp is the workflow start used by that script; this avoids a second
+    # full download of all historical GitHub job logs.
+    source_df=pd.read_csv("v2_entry_exit_backtest.csv")
+    source_df=source_df[source_df["source"]=="V2"].copy()
+    dedupe=["source","job_id","symbol","direction","signal_type","reported_utc","feature_asof"]
+    source_df=source_df.drop_duplicates(subset=dedupe)
+    events=source_df.to_dict("records")
+    if not events: raise RuntimeError("No V2 events in v2_entry_exit_backtest.csv; refusing empty result")
+    for e in events: e["run_started_utc"]=e["feature_asof"]
     pairs=build_pairs(events)
     if not pairs: raise RuntimeError("No streak-to-opposite-flip pairs; refusing empty result")
     by_symbol={}
