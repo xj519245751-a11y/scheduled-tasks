@@ -94,8 +94,10 @@ def main():
                 if not future_idx:
                     out.append({**common,"scenario":"ALL","status":"NO_POST_SIGNAL_CANDLE"}); continue
                 first=future_idx[0]
+                # ATR distance is always positive; direction is applied only when
+                # converting the distance into an absolute stop price.
                 stops={
-                    "ATR": f["atr14_4h"] if direction=="LONG" else -f["atr14_4h"],
+                    "ATR": f["atr14_4h"],
                     "STRUCTURE": f["struct_low_12"] if direction=="LONG" else f["struct_high_12"]
                 }
                 for entry_name in ("IMMEDIATE","EMA20_RETEST"):
@@ -112,7 +114,10 @@ def main():
                                 out.append({**common,**f,"scenario":entry_name+"_"+stop_name,"status":"NOT_FILLED"})
                             continue
                     for stop_name,stop_val in stops.items():
-                        stop=entry-stop_val if direction=="LONG" and stop_name=="ATR" else entry+stop_val if direction=="SHORT" and stop_name=="ATR" else stop_val
+                        if stop_name=="ATR":
+                            stop=entry-stop_val if direction=="LONG" else entry+stop_val
+                        else:
+                            stop=stop_val
                         result=simulate(c1,ei,entry,stop,direction,entry_name+"_"+stop_name)
                         out.append({**common,**f,"scenario":entry_name+"_"+stop_name,**result,
                                     "entry_utc":datetime.fromtimestamp(c1[ei]["ts"]/1000,tz=timezone.utc).isoformat(),
