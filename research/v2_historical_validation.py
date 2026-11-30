@@ -4,7 +4,9 @@ import requests, pandas as pd
 
 REPO = "xj519245751-a11y/scheduled-tasks"
 TOKEN = os.environ["GH_READ_TOKEN"]
-JOBS = [139744969971,140077597378,140356900850,140645513601,140890739359,141032947823,141244209462]
+V2_JOBS = [139037809413,139744969971,140077597378,140356900850,140645513601,140890739359,141032947823,141244209462,141404649608,141669280835]
+BASE_JOBS = [139601384173,139954999747,140239936880,140544069631,140794539371,140985496025,141139956128,141358571943,141522594371]
+JOBS = BASE_JOBS + V2_JOBS
 HORIZONS = (1,4,8,24,48,72)
 gh = requests.Session()
 gh.headers.update({"Authorization": "Bearer "+TOKEN, "Accept":"application/vnd.github+json", "X-GitHub-Api-Version":"2022-11-28"})
@@ -20,26 +22,38 @@ def job_log(job):
     return r.content.decode("utf-8-sig",errors="replace")
 
 def parse_events():
-    rx=re.compile(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z)\s+-\s+\*\*([A-Z0-9]+)\*\*\s+(.+?)\s*$")
+    # V2 writes a grouped report after the scan completes, so its exact per-symbol
+    # request time is unavailable. We retain report time separately and later use
+    # the workflow start as a conservative point-in-time timestamp.
+    v2_rx=re.compile(r"^(\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(?:\\.\\d+)?Z)\\s+-\\s+\\*\\*([A-Z0-9]+)\\*\\*\\s+(.+?)\\s*$")
+    base_rx=re.compile(r"^(\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(?:\\.\\d+)?Z).*?\\[\\d+/\\d+\\]\\s+检查\\s+([A-Z0-9]+)-USDT-SWAP\\s+\\.\\.\\.\\s+✅ 发现！(红柱\\(多头\\)|绿柱\\(空头\\)) 连续 (\\d+) 根")
     out=[]
-    for job in JOBS:
+    for job in V2_JOBS:
         for line in job_log(job).splitlines():
-            m=rx.search(line)
+            m=v2_rx.search(line)
             if not m: continue
             detail=m.group(3).strip()
-            if "转多" in detail:
-                direction="LONG"
-            elif "转空" in detail:
-                direction="SHORT"
-            elif detail.startswith("红"):
-                direction="LONG"
-            elif detail.startswith("绿"):
-                direction="SHORT"
-            else:
-                direction=""
-            if direction:
-                out.append({"job_id":job,"symbol":m.group(2),"observed_utc":datetime.fromisoformat(m.group(1).replace("Z","+00:00")).isoformat(),"direction":direction,"signal_detail":detail})
-    return sorted(out,key=lambda x:(x["observed_utc"],x["symbol"]))
+            if "转多" in detail: direction="LONG"
+            elif "转空" in detail: direction="SHORT"
+            elif detail.startswith("红"): direction="LONG"
+            elif detail.startswith("绿"): direction="SHORT"
+            else: continue
+            kind="flip" if "转多" in detail or "转空" in detail else "streak"
+            out.append({"source":"V2","job_id":job,"symbol":m.group(2),
+                        "observed_utc":datetime.fromisoformat(m.group(1).replace("Z","+00:00")).isoformat(),
+                        "reported_utc":datetime.fromisoformat(m.group(1).replace("Z","+00:00")).isoformat(),
+                        "direction":direction,"signal_type":kind,"signal_detail":detail})
+    for job in BASE_JOBS:
+        for line in job_log(job).splitlines():
+            m=base_rx.search(line)
+            if not m: continue
+            out.append({"source":"BASE","job_id":job,"symbol":m.group(2),
+                        "observed_utc":datetime.fromisoformat(m.group(1).replace("Z","+00:00")).isoformat(),
+                        "reported_utc":datetime.fromisoformat(m.group(1).replace("Z","+00:00")).isoformat(),
+                        "direction":"LONG" if "红柱" in m.group(3) else "SHORT",
+                        "signal_type":"streak","signal_detail":m.group(3)+" 连续 "+m.group(4)+" 根",
+                        "macd_streak_bars":int(m.group(4))})
+    return sorted(out,key=lambda x:(x["observed_utc"],x["symbol"],x["source"]))
 
 def run_start_for_job(job_id):
     job=gh.get(f"https://api.github.com/repos/{REPO}/actions/jobs/{job_id}",timeout=20)
@@ -121,8 +135,10 @@ def validate(e,c1,c4,c1d,run_started,instrument):
     # If the scan job straddled a 4H boundary, the logs do not record the
     # per-symbol request timestamp. Mark the signal-bar reconstruction ambiguous.
     next_boundary=((run_ms//14400000)+1)*14400000
-    crossed_boundary=next_boundary<=observed
-    eligible=[c for c in c4 if c["ts"]+14400000<=run_ms]
+    reported_ms=int(datetime.fromisoformat(e.get("reported_utc",e["observed_utc"])).timestamp()*1000)
+    crossed_boundary=(e.get("source")=="V2" and next_boundary<=reported_ms)
+    signal_asof_ms=run_ms if e.get("source")=="V2" else observed
+    eligible=[c for c in c4 if c["ts"]+14400000<=signal_asof_ms]
     out["signal_4h_close_utc"]=""; out["macd_direction_match"]=""; out["macd_streak_bars"]=""
     if crossed_boundary:
         out["macd_direction_match"]="AMBIGUOUS_SCAN_CROSSED_4H_BOUNDARY"
@@ -163,6 +179,11 @@ def main():
     instrument_map={x["instId"]:x for x in instruments if x.get("state")=="live"}
     live=set(instrument_map)
     run_starts={job:run_start_for_job(job) for job in JOBS}
+    # For V2, use workflow start as the conservative signal timestamp to avoid
+    # intrarun look-ahead. BASE logs expose per-symbol timestamps directly.
+    for e in events:
+        if e.get("source")=="V2":
+            e["observed_utc"]=run_starts[e["job_id"]].isoformat()
     results=[]
     for i,symbol in enumerate(sorted({e["symbol"] for e in events}),1):
         inst=symbol+"-USDT-SWAP"
@@ -179,13 +200,25 @@ def main():
         time.sleep(.06)
     results.sort(key=lambda x:(x.get("observed_utc",""),x.get("symbol","")))
     fields=sorted({k for row in results for k in row})
-    with open("v2_historical_validation.csv","w",newline="",encoding="utf-8-sig") as f:
+    with open("combined_signal_validation.csv","w",newline="",encoding="utf-8-sig") as f:
         w=csv.DictWriter(f,fieldnames=fields); w.writeheader(); w.writerows(results)
-    with open("v2_historical_validation.json","w",encoding="utf-8") as f: json.dump(results,f,ensure_ascii=False,indent=2)
+    with open("combined_signal_validation.json","w",encoding="utf-8") as f: json.dump(results,f,ensure_ascii=False,indent=2)
     ok=[r for r in results if r.get("status")=="OK"]
-    print(f"Finished {len(results)} signal events; {len(ok)} have a post-alert entry")
-    for h in HORIZONS:
-        vals=[float(r[f"return_{h}h_pct"]) for r in ok if r.get(f"return_{h}h_pct") not in ("",None)]
-        if vals: print(f"{h}h: n={len(vals)}, directional win rate={sum(v>0 for v in vals)/len(vals):.1%}, mean={sum(vals)/len(vals):.3f}%")
-        else: print(f"{h}h: no complete forward windows")
+    summary={"events_total":len(results),"events_with_post_alert_entry":len(ok),"sources":{}}
+    for source in ("BASE","V2"):
+        group=[r for r in ok if r.get("source")==source]
+        summary["sources"][source]={"events":len(group),"unique_symbols":len({r["symbol"] for r in group}),
+                                    "unique_symbol_directions":len({(r["symbol"],r["direction"]) for r in group})}
+        for h in HORIZONS:
+            vals=[float(r[f"return_{h}h_pct"]) for r in group if r.get(f"return_{h}h_pct") not in ("",None)]
+            summary["sources"][source][f"{h}h"]={"n":len(vals),"win_rate":round(sum(v>0 for v in vals)/len(vals),4) if vals else None,
+                                                  "mean_pct":round(sum(vals)/len(vals),4) if vals else None}
+    with open("combined_signal_summary.json","w",encoding="utf-8") as f: json.dump(summary,f,ensure_ascii=False,indent=2)
+    print(f"Finished {len(results)} combined signal events; {len(ok)} have a post-alert entry")
+    for source,stats in summary["sources"].items():
+        print(f"{source}: {stats['events']} events, {stats['unique_symbols']} symbols, {stats['unique_symbol_directions']} symbol-direction pairs")
+        for h in HORIZONS:
+            x=stats[f"{h}h"]
+            if x["n"]: print(f"  {h}h: n={x['n']}, directional win rate={x['win_rate']:.1%}, mean={x['mean_pct']:.3f}%")
+            else: print(f"  {h}h: no complete forward windows")
 if __name__=="__main__": main()
