@@ -25,8 +25,8 @@ def parse_events():
     # V2 writes a grouped report after the scan completes, so its exact per-symbol
     # request time is unavailable. We retain report time separately and later use
     # the workflow start as a conservative point-in-time timestamp.
-    v2_rx=re.compile(r"^(\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(?:\\.\\d+)?Z)\\s+-\\s+\\*\\*([A-Z0-9]+)\\*\\*\\s+(.+?)\\s*$")
-    base_rx=re.compile(r"^(\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(?:\\.\\d+)?Z).*?\\[\\d+/\\d+\\]\\s+检查\\s+([A-Z0-9]+)-USDT-SWAP\\s+\\.\\.\\.\\s+✅ 发现！(红柱\\(多头\\)|绿柱\\(空头\\)) 连续 (\\d+) 根")
+    v2_rx=re.compile(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z)\s+-\s+\*\*([A-Z0-9]+)\*\*\s+(.+?)\s*$")
+    base_rx=re.compile(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z).*?\[\d+/\d+\]\s+检查\s+([A-Z0-9]+)-USDT-SWAP\s+\.\.\.\s+✅ 发现！(红柱\(多头\)|绿柱\(空头\)) 连续 (\d+) 根")
     out=[]
     for job in V2_JOBS:
         for line in job_log(job).splitlines():
