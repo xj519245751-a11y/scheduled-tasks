@@ -139,7 +139,8 @@ def main():
                 }
                 summary={"symbol":symbol,"pair_no":pair_no,"original_direction":a["direction"],
                          "first_signal_utc":a["reported_utc"],"flip_signal_utc":b["reported_utc"],
-                         "gap_hours":round(gap,3),"snapshots":len(snapshots),\n                         "baseline_lag_minutes":round((ms(first_directional["snapshot_utc"])-start)/60000,2),
+                         "gap_hours":round(gap,3),"snapshots":len(snapshots),
+                                                  "baseline_lag_minutes":round((ms(first_directional["snapshot_utc"])-start)/60000,2),
                          "initial_h1_rsi":first_directional["h1_rsi14"],"last_h1_rsi":snapshots[-1]["h1_rsi14"],
                          "initial_h4_rsi":first_directional["h4_rsi14"],"last_h4_rsi":snapshots[-1]["h4_rsi14"],
                          "h1_macd_aligned_at_baseline":baseline["h1_macd_aligned"],
