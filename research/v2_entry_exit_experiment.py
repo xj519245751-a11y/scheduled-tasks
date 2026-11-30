@@ -30,13 +30,13 @@ def get_candles(inst):
     return sorted(data, key=lambda z: z["ts"])
 
 def summarize_trade(candles, entry_i, entry_price, direction, stop_price, method):
+    # The supplied stop must be on the loss side of the entry.
+    # Do not silently mirror a structurally invalid stop to the opposite side.
     risk = direction * (entry_price - stop_price)
-    # Positive risk distance required on either side.
-    risk = abs(entry_price - stop_price)
     if not np.isfinite(risk) or risk <= 0:
-        return None
+        return {"method": method, "status": "INVALID_STOP_SIDE"}
     tp = entry_price + direction * TP_R * risk
-    stop = entry_price - direction * risk
+    stop = stop_price
     future = candles[entry_i:entry_i + HOLD_HOURS]
     if len(future) < HOLD_HOURS:
         return {"method": method, "status": "INCOMPLETE_72H", "bars": len(future)}
