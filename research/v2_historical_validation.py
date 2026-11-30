@@ -5,7 +5,7 @@ import requests, pandas as pd
 REPO = "xj519245751-a11y/scheduled-tasks"
 TOKEN = os.environ["GH_READ_TOKEN"]
 JOBS = [139744969971,140077597378,140356900850,140645513601,140890739359,141032947823,141244209462]
-HORIZONS = (1,4,8,24)
+HORIZONS = (1,4,8,24,48,72)
 gh = requests.Session()
 gh.headers.update({"Authorization": "Bearer "+TOKEN, "Accept":"application/vnd.github+json", "X-GitHub-Api-Version":"2022-11-28"})
 okx = requests.Session()
