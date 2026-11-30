@@ -112,10 +112,15 @@ def score_event(e, f, market, opposing_24h):
     return score,grade,reasons,penalties
 
 def main():
-    events=[e for e in base.parse_events() if e.get("source")=="V2"]
-    if not events: raise RuntimeError("No V2 events; refusing empty scoring file")
-    starts={j:base.run_start_for_job(j) for j in {e["job_id"] for e in events}}
-    for e in events: e["feature_asof"]=starts[e["job_id"]].isoformat()
+    # Reuse the event/feature timestamps produced by the immediately preceding
+    # V2 backtest step. This avoids downloading the same GitHub job logs twice
+    # (which can hit the Actions artifact/log egress quota).
+    source_df=pd.read_csv("v2_entry_exit_backtest.csv")
+    source_df=source_df[source_df["source"]=="V2"].copy()
+    dedupe=["source","job_id","symbol","direction","signal_type","reported_utc","feature_asof"]
+    source_df=source_df.drop_duplicates(subset=dedupe)
+    events=source_df.to_dict("records")
+    if not events: raise RuntimeError("No V2 events in v2_entry_exit_backtest.csv; refusing empty scoring file")
     instruments=base.get("/api/v5/public/instruments",{"instType":"SWAP"})
     live={x["instId"]:x for x in instruments if x.get("state")=="live"}
     syms=sorted({e["symbol"] for e in events})
