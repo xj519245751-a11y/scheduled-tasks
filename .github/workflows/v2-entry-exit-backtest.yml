@@ -6,6 +6,7 @@ on:
       - research/v2-historical-validation
     paths:
       - research/v2_entry_exit_backtest.py
+      - research/v2_reversal_early_warning.py
       - .github/workflows/v2-entry-exit-backtest.yml
   workflow_dispatch:
 
