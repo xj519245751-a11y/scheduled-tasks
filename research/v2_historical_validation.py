@@ -60,7 +60,7 @@ def get(path,params):
 
 def candles(inst,bar):
     rows=get("/api/v5/market/candles",{"instId":inst,"bar":bar,"limit":"300"})
-    return sorted([{"ts":int(x[0]),"open":float(x[1]),"high":float(x[2]),"low":float(x[3]),"close":float(x[4])} for x in rows if len(x)>=9 and x[8]=="1"],key=lambda x:x["ts"])
+    return sorted([{"ts":int(x[0]),"open":float(x[1]),"high":float(x[2]),"low":float(x[3]),"close":float(x[4]),"vol":float(x[5]),"vol_ccy":float(x[6]),"vol_quote":float(x[7])} for x in rows if len(x)>=9 and x[8]=="1"],key=lambda x:x["ts"])
 
 def hist(closes):
     s=pd.Series(closes,dtype="float64")
@@ -87,9 +87,24 @@ def timeframe_features(candles,asof_ms,duration_ms):
     rv=rsi(closes,14)[-1]
     trend="BULL" if last>e20 and e20>e50 else ("BEAR" if last<e20 and e20<e50 else "MIXED")
     prior=eligible[-20:]
+    support=min(x["low"] for x in prior); resistance=max(x["high"] for x in prior)
+    tr=[]
+    for i,x in enumerate(eligible):
+        prev=eligible[i-1]["close"] if i else x["close"]
+        tr.append(max(x["high"]-x["low"],abs(x["high"]-prev),abs(x["low"]-prev)))
+    atr14=float(pd.Series(tr).rolling(14).mean().iloc[-1])
+    vols=[x.get("vol_quote",0.0) for x in eligible]
+    vol20=sum(vols[-20:])/max(1,len(vols[-20:]))
+    vol_ratio=(vols[-1]/vol20) if vol20>0 else float("nan")
     return {"bars":len(eligible),"trend":trend,"rsi14":round(rv,2) if pd.notna(rv) else "",
             "ema20":e20,"ema50":e50,"close":last,"dist_ema20_pct":round((last/e20-1)*100,3),
-            "support20":min(x["low"] for x in prior),"resistance20":max(x["high"] for x in prior)}
+            "support20":support,"resistance20":resistance,
+            "support_dist_pct":round((last/support-1)*100,3) if support else "",
+            "resistance_dist_pct":round((resistance/last-1)*100,3) if last else "",
+            "range_position20":round((last-support)/(resistance-support),3) if resistance>support else "",
+            "atr14_pct":round(atr14/last*100,3) if last else "",
+            "last_bar_quote_volume":vols[-1],"avg20_quote_volume":round(vol20,2),
+            "quote_volume_ratio20":round(vol_ratio,3) if pd.notna(vol_ratio) else ""}
 
 def validate(e,c1,c4,c1d,run_started,instrument):
     out=dict(e); out["inst_id"]=e["symbol"]+"-USDT-SWAP"
