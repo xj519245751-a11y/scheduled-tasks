@@ -81,7 +81,6 @@ def main():
                 base_h4=first["h4"]["trend"]==("BULL" if direction==1 else "BEAR")
                 later=snapshots[1:]
                 rsi_hit=next((x for x in later if first["h1"]["rsi14"] is not None and x["h1"]["rsi14"] is not None and (x["h1"]["rsi14"]-first["h1"]["rsi14"])*direction<=-5),None)
-                    if (x["h1"]["rsi14"]-first["h1"]["rsi14"])*direction<=-5),None)
                 macd_hit=next((x for x in later if x["h1"]["macd_sign"]==-direction),None) if base_macd else None
                 h1_hit=next((x for x in later if x["h1"]["trend"]==("BEAR" if direction==1 else "BULL")),None) if base_h1 else None
                 h4_hit=next((x for x in later if x["h4"]["trend"]==("BEAR" if direction==1 else "BULL")),None) if base_h4 else None
