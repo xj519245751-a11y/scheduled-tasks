@@ -85,6 +85,7 @@ def main():
                 rsi_hit_5=max_rsi_adverse>=5
                 rsi_hit_10=max_rsi_adverse>=10
                 rsi_hit_15=max_rsi_adverse>=15
+                rsi_hit_5_snapshot=next((x for x in later if first["h1"]["rsi14"] is not None and x["h1"]["rsi14"] is not None and (x["h1"]["rsi14"]-first["h1"]["rsi14"])*direction<=-5),None)
                 macd_hit=next((x for x in later if x["h1"]["macd_sign"]==-direction),None) if base_macd else None
                 h1_hit=next((x for x in later if x["h1"]["trend"]==("BEAR" if direction==1 else "BULL")),None) if base_h1 else None
                 h4_hit=next((x for x in later if x["h4"]["trend"]==("BEAR" if direction==1 else "BULL")),None) if base_h4 else None
@@ -94,7 +95,7 @@ def main():
                     "baseline_lag_minutes":round((first["asof"]-start)/60000,2),
                     "baseline_h1_macd_aligned":base_macd,"baseline_h1_trend_aligned":base_h1,
                     "baseline_h4_trend_aligned":base_h4,
-                    "max_rsi_adverse_points":round(max_rsi_adverse,3),"rsi_adverse_5":rsi_hit_5,"rsi_adverse_10":rsi_hit_10,"rsi_adverse_15":rsi_hit_15,
+                    "max_rsi_adverse_points":round(max_rsi_adverse,3),"rsi_adverse_5":rsi_hit_5,"rsi_adverse_10":rsi_hit_10,"rsi_adverse_15":rsi_hit_15,"rsi_5_lead_hours":lead(rsi_hit_5_snapshot),
                     "h1_macd_flip":macd_hit is not None,"h1_macd_lead_hours":lead(macd_hit),
                     "h1_trend_flip":h1_hit is not None,"h1_trend_lead_hours":lead(h1_hit),
                     "h4_trend_flip":h4_hit is not None,"h4_trend_lead_hours":lead(h4_hit)})
