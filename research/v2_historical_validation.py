@@ -5,7 +5,7 @@ import requests, pandas as pd
 REPO = "xj519245751-a11y/scheduled-tasks"
 TOKEN = os.environ["GH_READ_TOKEN"]
 V2_JOBS = [139037809413,139744969971,140077597378,140356900850,140645513601,140890739359,141032947823,141244209462,141404649608,141669280835]
-BASE_JOBS = [139601384173,139954999747,140239936880,140544069631,140794539371,140985496025,141139956128,141358571943,141522594371]
+BASE_JOBS = [138888893784,139268264046,139601384173,139954999747,140239936880,140544069631,140794539371,140985496025,141139956128,141358571943,141522594371]
 JOBS = BASE_JOBS + V2_JOBS
 HORIZONS = (1,4,8,24,48,72)
 gh = requests.Session()
@@ -42,7 +42,7 @@ def parse_events():
             out.append({"source":"V2","job_id":job,"symbol":m.group(2),
                         "observed_utc":datetime.fromisoformat(m.group(1).replace("Z","+00:00")).isoformat(),
                         "reported_utc":datetime.fromisoformat(m.group(1).replace("Z","+00:00")).isoformat(),
-                        "direction":direction,"signal_type":kind,"signal_detail":detail})
+                        "direction":direction,"signal_type":kind,"signal_detail":detail,"source_bar_policy":"CLOSED_4H_CANDLES_ONLY"})
     for job in BASE_JOBS:
         for line in job_log(job).splitlines():
             m=base_rx.search(line)
@@ -52,6 +52,7 @@ def parse_events():
                         "reported_utc":datetime.fromisoformat(m.group(1).replace("Z","+00:00")).isoformat(),
                         "direction":"LONG" if "红柱" in m.group(3) else "SHORT",
                         "signal_type":"streak","signal_detail":m.group(3)+" 连续 "+m.group(4)+" 根",
+                        "source_bar_policy":"POTENTIALLY_OPEN_4H_CANDLE_INCLUDED",
                         "macd_streak_bars":int(m.group(4))})
     return sorted(out,key=lambda x:(x["observed_utc"],x["symbol"],x["source"]))
 
@@ -132,6 +133,7 @@ def validate(e,c1,c4,c1d,run_started,instrument):
         for k,v in feats.items():
             out[f"{label}_{k}"]=v
     out["run_started_utc"]=run_started.isoformat()
+    out["signal_validation_basis"]=("last fully closed 4H candle; BASE source may also have used the in-progress candle" if e.get("source")=="BASE" else "workflow start time used conservatively; V2 source uses closed candles only")
     # If the scan job straddled a 4H boundary, the logs do not record the
     # per-symbol request timestamp. Mark the signal-bar reconstruction ambiguous.
     next_boundary=((run_ms//14400000)+1)*14400000
@@ -173,7 +175,7 @@ def validate(e,c1,c4,c1d,run_started,instrument):
 
 def main():
     events=parse_events()
-    print(f"Parsed {len(events)} actual V2 signal events from {len(JOBS)} scan jobs")
+    print(f"Parsed {len(events)} combined actual BASE + V2 signal events from {len(JOBS)} scan jobs")
     if not events: raise RuntimeError("No signal rows parsed; refusing to fabricate results")
     instruments=get("/api/v5/public/instruments",{"instType":"SWAP"})
     instrument_map={x["instId"]:x for x in instruments if x.get("state")=="live"}
