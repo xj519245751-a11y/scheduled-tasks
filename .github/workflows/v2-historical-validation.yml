@@ -2,10 +2,6 @@ name: BASE + V2 union historical validation (isolated research)
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - research/v2-historical-validation
-
 permissions:
   actions: read
   contents: read
