@@ -12,6 +12,10 @@ on:
       - .github/workflows/v2-entry-exit-backtest.yml
   workflow_dispatch:
 
+concurrency:
+  group: v2-research-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   actions: read
   contents: read
