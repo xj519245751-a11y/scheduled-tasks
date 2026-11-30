@@ -6,6 +6,7 @@ on:
       - research/v2-historical-validation
     paths:
       - research/v2_entry_exit_backtest.py
+      - research/v2_historical_validation.py
       - research/v2_reversal_early_warning.py
       - research/v2_reversal_warning_case_control.py
       - research/v2_stage2_provisional_scoring.py
