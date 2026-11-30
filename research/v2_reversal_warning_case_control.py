@@ -61,6 +61,9 @@ def main():
                 if not reversed_24h and last_closed<deadline:
                     results.append({**common,"status":"RIGHT_CENSORED_24H"})
                     continue
+                if reversed_24h and last_closed<end:
+                    results.append({**common,"status":"RIGHT_CENSORED_BEFORE_FLIP"})
+                    continue
                 snapshots=[]
                 for candle in c1:
                     asof=candle["ts"]+H1
@@ -101,7 +104,7 @@ def main():
     df=pd.DataFrame(results)
     df.to_csv("v2_reversal_warning_case_control.csv",index=False,encoding="utf-8-sig")
     valid=df[df["status"]=="OK"].copy()
-    summary={"events":len(df),"valid_events":len(valid),
+    summary={"events":len(df),"valid_events":len(valid),"symbols":int(valid["symbol"].nunique()),
              "status_counts":df["status"].value_counts().to_dict(),
              "outcome_counts":valid["outcome"].value_counts().to_dict(),
              "indicators":{},"method":"Actual alert-time; first complete 1H close after alert; positive outcome = opposite V2 flip within 24h; controls require full 24h follow-up."}
