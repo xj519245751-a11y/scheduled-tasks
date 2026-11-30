@@ -41,6 +41,14 @@ def parse_events():
                 out.append({"job_id":job,"symbol":m.group(2),"observed_utc":datetime.fromisoformat(m.group(1).replace("Z","+00:00")).isoformat(),"direction":direction,"signal_detail":detail})
     return sorted(out,key=lambda x:(x["observed_utc"],x["symbol"]))
 
+def run_start_for_job(job_id):
+    job=gh.get(f"https://api.github.com/repos/{REPO}/actions/jobs/{job_id}",timeout=20)
+    job.raise_for_status()
+    run_id=job.json()["run_id"]
+    run=gh.get(f"https://api.github.com/repos/{REPO}/actions/runs/{run_id}",timeout=20)
+    run.raise_for_status()
+    return datetime.fromisoformat(run.json()["run_started_at"].replace("Z","+00:00"))
+
 def get(path,params):
     for attempt in range(5):
         r=okx.get("https://www.okx.com"+path,params=params,timeout=20); r.raise_for_status()
@@ -58,12 +66,20 @@ def hist(closes):
     s=pd.Series(closes,dtype="float64")
     return (s.ewm(span=12,adjust=False).mean()-s.ewm(span=26,adjust=False).mean()).pipe(lambda m:m-m.ewm(span=9,adjust=False).mean()).tolist()
 
-def validate(e,c1,c4):
+def validate(e,c1,c4,run_started):
     out=dict(e); out["inst_id"]=e["symbol"]+"-USDT-SWAP"
     observed=int(datetime.fromisoformat(e["observed_utc"]).timestamp()*1000)
-    eligible=[c for c in c4 if c["ts"]+14400000<=observed]
+    run_ms=int(run_started.timestamp()*1000)
+    out["run_started_utc"]=run_started.isoformat()
+    # If the scan job straddled a 4H boundary, the logs do not record the
+    # per-symbol request timestamp. Mark the signal-bar reconstruction ambiguous.
+    next_boundary=((run_ms//14400000)+1)*14400000
+    crossed_boundary=next_boundary<=observed
+    eligible=[c for c in c4 if c["ts"]+14400000<=run_ms]
     out["signal_4h_close_utc"]=""; out["macd_direction_match"]=""; out["macd_streak_bars"]=""
-    if eligible:
+    if crossed_boundary:
+        out["macd_direction_match"]="AMBIGUOUS_SCAN_CROSSED_4H_BOUNDARY"
+    elif eligible:
         bar=eligible[-1]; idx=c4.index(bar)+1; hs=hist([c["close"] for c in c4[:idx]])
         sign=1 if hs[-1]>0 else (-1 if hs[-1]<0 else 0); wanted=1 if e["direction"]=="LONG" else -1
         streak=0
@@ -97,6 +113,7 @@ def main():
     print(f"Parsed {len(events)} actual V2 signal events from {len(JOBS)} scan jobs")
     if not events: raise RuntimeError("No signal rows parsed; refusing to fabricate results")
     live={x["instId"] for x in get("/api/v5/public/instruments",{"instType":"SWAP"}) if x.get("state")=="live"}
+    run_starts={job:run_start_for_job(job) for job in JOBS}
     results=[]
     for i,symbol in enumerate(sorted({e["symbol"] for e in events}),1):
         inst=symbol+"-USDT-SWAP"
@@ -105,7 +122,7 @@ def main():
             results.extend(dict(e,inst_id=inst,status="NOT_LIVE_OKX_SWAP") for e in matching); continue
         try:
             c1=candles(inst,"1H"); c4=candles(inst,"4H")
-            results.extend(validate(e,c1,c4) for e in matching)
+            results.extend(validate(e,c1,c4,run_starts[e["job_id"]]) for e in matching)
             print(f"[{i}] {symbol}: loaded {len(c1)} 1H and {len(c4)} 4H candles")
         except Exception as ex:
             results.extend(dict(e,inst_id=inst,status="DATA_ERROR:"+str(ex)[:100]) for e in matching)
