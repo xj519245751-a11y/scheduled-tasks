@@ -203,6 +203,34 @@ def main():
             results.extend(dict(e,inst_id=inst,status="DATA_ERROR:"+str(ex)[:100]) for e in matching)
             print(f"[{i}] {symbol}: {ex}")
         time.sleep(.06)
+    # Market-regime context: fetch BTC/ETH once, then calculate only fully
+    # closed benchmark candles as of each signal's point-in-time timestamp.
+    benchmarks={}
+    for benchmark in ("BTC","ETH"):
+        inst=benchmark+"-USDT-SWAP"
+        if inst in live:
+            try:
+                benchmarks[benchmark]={
+                    "1h":candles(inst,"1H"),
+                    "4h":candles(inst,"4H"),
+                    "1d":candles(inst,"1D")
+                }
+            except Exception as ex:
+                print(f"Benchmark {benchmark} unavailable: {ex}")
+    for row in results:
+        if row.get("status")!="OK": continue
+        asof=int(datetime.fromisoformat(row["observed_utc"]).timestamp()*1000)
+        for benchmark,data in benchmarks.items():
+            for tf,duration in (("4h",14400000),("1d",86400000)):
+                feat=timeframe_features(data[tf],asof,duration)
+                row[f"{benchmark.lower()}_{tf}_trend"]=feat.get("trend","INSUFFICIENT")
+                row[f"{benchmark.lower()}_{tf}_rsi14"]=feat.get("rsi14","")
+        btc4=row.get("btc_4h_trend","INSUFFICIENT")
+        eth4=row.get("eth_4h_trend","INSUFFICIENT")
+        btc1=row.get("btc_1d_trend","INSUFFICIENT")
+        eth1=row.get("eth_1d_trend","INSUFFICIENT")
+        row["market_4h_regime"]="RISK_ON" if btc4==eth4=="BULL" else ("RISK_OFF" if btc4==eth4=="BEAR" else "MIXED")
+        row["market_1d_regime"]="RISK_ON" if btc1==eth1=="BULL" else ("RISK_OFF" if btc1==eth1=="BEAR" else "MIXED")
     results.sort(key=lambda x:(x.get("observed_utc",""),x.get("symbol","")))
     fields=sorted({k for row in results for k in row})
     with open("combined_signal_validation.csv","w",newline="",encoding="utf-8-sig") as f:
