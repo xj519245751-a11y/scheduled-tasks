@@ -146,7 +146,7 @@ def main():
                             tr.append(z)
                     m[tf]="RISK_ON" if tr==["BULL","BULL"] else ("RISK_OFF" if tr==["BEAR","BEAR"] else "MIXED")
                 t=ms(e["feature_asof"])
-                opposing=any(x["direction"]!=e["direction"] and ms(x["feature_asof"])<t and t-ms(x["feature_asof"])<=24*H1 for x in es)
+                opposing=any(x["direction"]!=e["direction"] and ms(x["reported_utc"])<ms(e["reported_utc"]) and ms(e["reported_utc"])-ms(x["reported_utc"])<=24*H1 for x in es)
                 score,grade,reasons,penalties=score_event(e,f,m,opposing)
                 row={**e,"status":"OK","score":score,"grade":grade,"market_4h":m["4h"],"market_1d":m["1d"],
                      "reasons":"; ".join(reasons),"penalties":"; ".join(penalties),"opposing_v2_24h":opposing}
