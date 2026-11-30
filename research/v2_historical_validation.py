@@ -27,7 +27,16 @@ def parse_events():
             m=rx.search(line)
             if not m: continue
             detail=m.group(3).strip()
-            direction="SHORT" if ("转空" in detail or detail.startswith("绿")) else ("LONG" if ("转多" in detail or detail.startswith("红")) else "")
+            if "转多" in detail:
+                direction="LONG"
+            elif "转空" in detail:
+                direction="SHORT"
+            elif detail.startswith("红"):
+                direction="LONG"
+            elif detail.startswith("绿"):
+                direction="SHORT"
+            else:
+                direction=""
             if direction:
                 out.append({"job_id":job,"symbol":m.group(2),"observed_utc":datetime.fromisoformat(m.group(1).replace("Z","+00:00")).isoformat(),"direction":direction,"signal_detail":detail})
     return sorted(out,key=lambda x:(x["observed_utc"],x["symbol"]))
