@@ -88,7 +88,7 @@ def main():
             for e in es:
                 asof=ms(e["feature_asof"]); signal=ms(e["reported_utc"])
                 f=feat(c1,c4,asof)
-                common={k:e.get(k) for k in ("source","job_id","symbol","direction","signal_type","reported_utc","feature_asof")}
+                common={k:e.get(k) for k in ("source","rule_version","job_id","symbol","direction","signal_type","reported_utc","feature_asof")}
                 if not f:
                     out.append({**common,"scenario":"ALL","status":"INSUFFICIENT_PRE_SIGNAL_DATA"}); continue
                 direction=e["direction"]
