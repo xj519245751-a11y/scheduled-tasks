@@ -187,21 +187,25 @@ def validate(e,c1,c4,c1d,run_started,instrument):
                 target=price*(1+direction*tp_r*risk_pct)
                 stop=price*(1-direction*1.0*risk_pct)
                 outcome="NO_HIT_72H"; hit_time=""
-                for candle in future:
-                    if direction==1:
-                        hit_tp=candle["high"]>=target
-                        hit_sl=candle["low"]<=stop
-                    else:
-                        hit_tp=candle["low"]<=target
-                        hit_sl=candle["high"]>=stop
-                    if hit_tp and hit_sl:
-                        outcome="AMBIGUOUS_SAME_1H_BAR"; hit_time=datetime.fromtimestamp(candle["ts"]/1000,tz=timezone.utc).isoformat(); break
-                    if hit_tp:
-                        outcome="TP_FIRST"; hit_time=datetime.fromtimestamp(candle["ts"]/1000,tz=timezone.utc).isoformat(); break
-                    if hit_sl:
-                        outcome="SL_FIRST"; hit_time=datetime.fromtimestamp(candle["ts"]/1000,tz=timezone.utc).isoformat(); break
+                if len(future)<72:
+                    outcome="INCOMPLETE_72H_WINDOW"
+                else:
+                    for candle in future[:72]:
+                        if direction==1:
+                            hit_tp=candle["high"]>=target
+                            hit_sl=candle["low"]<=stop
+                        else:
+                            hit_tp=candle["low"]<=target
+                            hit_sl=candle["high"]>=stop
+                        if hit_tp and hit_sl:
+                            outcome="AMBIGUOUS_SAME_1H_BAR"; hit_time=datetime.fromtimestamp(candle["ts"]/1000,tz=timezone.utc).isoformat(); break
+                        if hit_tp:
+                            outcome="TP_FIRST"; hit_time=datetime.fromtimestamp(candle["ts"]/1000,tz=timezone.utc).isoformat(); break
+                        if hit_sl:
+                            outcome="SL_FIRST"; hit_time=datetime.fromtimestamp(candle["ts"]/1000,tz=timezone.utc).isoformat(); break
                 key=f"bracket_1R_stop_{tp_r:g}R_tp"
                 out[key+"_outcome"]=outcome
+                out[key+"_bars_available"]=len(future)
                 out[key+"_hit_utc"]=hit_time
                 out[key+"_risk_atr4h_pct"]=round(risk_pct*100,4)
         except (TypeError,ValueError):
