@@ -1,0 +1,33 @@
+name: V2 historical validation (isolated research)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: research/v2-historical-validation
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m pip install requests pandas
+      - name: Rebuild V2 signals and validate with OKX candles
+        env:
+          GH_READ_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python research/v2_historical_validation.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v2-historical-validation
+          path: |
+            v2_historical_validation.csv
+            v2_historical_validation.json
+          if-no-files-found: error
+          retention-days: 14
