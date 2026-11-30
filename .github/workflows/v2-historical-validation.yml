@@ -26,6 +26,8 @@ jobs:
         env:
           GH_READ_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python research/v2_historical_validation.py
+      - name: Compare direct entry, EMA20 pullback, ATR stop and structure stop
+        run: python research/v2_entry_exit_experiment.py
       - uses: actions/upload-artifact@v4
         with:
           name: combined-signal-validation
@@ -33,5 +35,7 @@ jobs:
             combined_signal_validation.csv
             combined_signal_validation.json
             combined_signal_summary.json
+            entry_exit_experiment.csv
+            entry_exit_experiment_summary.json
           if-no-files-found: error
           retention-days: 14
