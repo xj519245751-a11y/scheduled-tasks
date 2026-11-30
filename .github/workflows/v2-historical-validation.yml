@@ -1,4 +1,4 @@
-name: V2 historical validation (isolated research)
+name: BASE + V2 union historical validation (isolated research)
 
 on:
   workflow_dispatch:
@@ -22,15 +22,16 @@ jobs:
         with:
           python-version: "3.11"
       - run: python -m pip install requests pandas
-      - name: Rebuild V2 signals and validate with OKX candles
+      - name: Rebuild BASE + V2 union signals and validate with OKX candles
         env:
           GH_READ_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python research/v2_historical_validation.py
       - uses: actions/upload-artifact@v4
         with:
-          name: v2-historical-validation
+          name: combined-signal-validation
           path: |
-            v2_historical_validation.csv
-            v2_historical_validation.json
+            combined_signal_validation.csv
+            combined_signal_validation.json
+            combined_signal_summary.json
           if-no-files-found: error
           retention-days: 14
