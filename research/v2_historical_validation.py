@@ -66,10 +66,41 @@ def hist(closes):
     s=pd.Series(closes,dtype="float64")
     return (s.ewm(span=12,adjust=False).mean()-s.ewm(span=26,adjust=False).mean()).pipe(lambda m:m-m.ewm(span=9,adjust=False).mean()).tolist()
 
-def validate(e,c1,c4,run_started):
+def ema(values,span):
+    return pd.Series(values,dtype="float64").ewm(span=span,adjust=False).mean().tolist()
+
+def rsi(values,period=14):
+    s=pd.Series(values,dtype="float64")
+    delta=s.diff()
+    gain=delta.clip(lower=0).ewm(alpha=1/period,adjust=False,min_periods=period).mean()
+    loss=(-delta.clip(upper=0)).ewm(alpha=1/period,adjust=False,min_periods=period).mean()
+    rs=gain/loss.replace(0,float("nan"))
+    return (100-100/(1+rs)).tolist()
+
+def timeframe_features(candles,run_ms,duration_ms):
+    eligible=[x for x in candles if x["ts"]+duration_ms<=run_ms]
+    if len(eligible)<55:
+        return {"bars":len(eligible),"trend":"INSUFFICIENT","rsi14":"","ema20":"","ema50":"","close":"","dist_ema20_pct":"","support20":"","resistance20":""}
+    closes=[x["close"] for x in eligible]
+    e20=ema(closes,20)[-1]; e50=ema(closes,50)[-1]; last=closes[-1]
+    rv=rsi(closes,14)[-1]
+    trend="BULL" if last>e20 and e20>e50 else ("BEAR" if last<e20 and e20<e50 else "MIXED")
+    prior=eligible[-20:]
+    return {"bars":len(eligible),"trend":trend,"rsi14":round(rv,2) if pd.notna(rv) else "",
+            "ema20":e20,"ema50":e50,"close":last,"dist_ema20_pct":round((last/e20-1)*100,3),
+            "support20":min(x["low"] for x in prior),"resistance20":max(x["high"] for x in prior)}
+
+def validate(e,c1,c4,c1d,run_started,instrument):
     out=dict(e); out["inst_id"]=e["symbol"]+"-USDT-SWAP"
+    out["inst_family"]=instrument.get("instFamily","")
+    out["underlying"]=instrument.get("uly","")
+    out["contract_type"]=instrument.get("ctType","")
     observed=int(datetime.fromisoformat(e["observed_utc"]).timestamp()*1000)
     run_ms=int(run_started.timestamp()*1000)
+    for label,candles_data,duration in (("1h",c1,3600000),("4h",c4,14400000),("1d",c1d,86400000)):
+        feats=timeframe_features(candles_data,run_ms,duration)
+        for k,v in feats.items():
+            out[f"{label}_{k}"]=v
     out["run_started_utc"]=run_started.isoformat()
     # If the scan job straddled a 4H boundary, the logs do not record the
     # per-symbol request timestamp. Mark the signal-bar reconstruction ambiguous.
@@ -112,7 +143,9 @@ def main():
     events=parse_events()
     print(f"Parsed {len(events)} actual V2 signal events from {len(JOBS)} scan jobs")
     if not events: raise RuntimeError("No signal rows parsed; refusing to fabricate results")
-    live={x["instId"] for x in get("/api/v5/public/instruments",{"instType":"SWAP"}) if x.get("state")=="live"}
+    instruments=get("/api/v5/public/instruments",{"instType":"SWAP"})
+    instrument_map={x["instId"]:x for x in instruments if x.get("state")=="live"}
+    live=set(instrument_map)
     run_starts={job:run_start_for_job(job) for job in JOBS}
     results=[]
     for i,symbol in enumerate(sorted({e["symbol"] for e in events}),1):
@@ -121,9 +154,9 @@ def main():
         if inst not in live:
             results.extend(dict(e,inst_id=inst,status="NOT_LIVE_OKX_SWAP") for e in matching); continue
         try:
-            c1=candles(inst,"1H"); c4=candles(inst,"4H")
-            results.extend(validate(e,c1,c4,run_starts[e["job_id"]]) for e in matching)
-            print(f"[{i}] {symbol}: loaded {len(c1)} 1H and {len(c4)} 4H candles")
+            c1=candles(inst,"1H"); c4=candles(inst,"4H"); c1d=candles(inst,"1D")
+            results.extend(validate(e,c1,c4,c1d,run_starts[e["job_id"]],instrument_map[inst]) for e in matching)
+            print(f"[{i}] {symbol}: loaded {len(c1)} 1H, {len(c4)} 4H, {len(c1d)} 1D candles")
         except Exception as ex:
             results.extend(dict(e,inst_id=inst,status="DATA_ERROR:"+str(ex)[:100]) for e in matching)
             print(f"[{i}] {symbol}: {ex}")
