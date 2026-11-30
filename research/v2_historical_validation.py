@@ -127,6 +127,7 @@ def validate(e,c1,c4,c1d,run_started,instrument):
     out["underlying"]=instrument.get("uly","")
     out["contract_type"]=instrument.get("ctType","")
     observed=int(datetime.fromisoformat(e["observed_utc"]).timestamp()*1000)
+    entry_observed=int(datetime.fromisoformat(e.get("reported_utc",e["observed_utc"])).timestamp()*1000) if e.get("source")=="V2" else observed
     run_ms=int(run_started.timestamp()*1000)
     for label,candles_data,duration in (("1h",c1,3600000),("4h",c4,14400000),("1d",c1d,86400000)):
         feats=timeframe_features(candles_data,observed,duration)
@@ -154,7 +155,8 @@ def validate(e,c1,c4,c1d,run_started,instrument):
             streak+=1
         out["signal_4h_close_utc"]=datetime.fromtimestamp((bar["ts"]+14400000)/1000,tz=timezone.utc).isoformat()
         out["macd_direction_match"]=sign==wanted; out["macd_streak_bars"]=streak
-    entry=next((c for c in c1 if c["ts"]>=observed),None)
+    out["entry_observed_utc"]=datetime.fromtimestamp(entry_observed/1000,tz=timezone.utc).isoformat()
+    entry=next((c for c in c1 if c["ts"]>=entry_observed),None)
     if not entry:
         out["status"]="NO_POST_ALERT_1H_CANDLE"; return out
     out["entry_utc"]=datetime.fromtimestamp(entry["ts"]/1000,tz=timezone.utc).isoformat()
@@ -181,8 +183,9 @@ def main():
     instrument_map={x["instId"]:x for x in instruments if x.get("state")=="live"}
     live=set(instrument_map)
     run_starts={job:run_start_for_job(job) for job in JOBS}
-    # For V2, use workflow start as the conservative signal timestamp to avoid
-    # intrarun look-ahead. BASE logs expose per-symbol timestamps directly.
+    # For V2, use workflow start for pre-signal features to avoid intrarun look-ahead,
+    # but use the grouped report timestamp for entry/forward returns. BASE logs expose
+    # per-symbol timestamps and use those for both.
     for e in events:
         if e.get("source")=="V2":
             e["observed_utc"]=run_starts[e["job_id"]].isoformat()
