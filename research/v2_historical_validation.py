@@ -173,6 +173,39 @@ def validate(e,c1,c4,c1d,run_started,instrument):
         else:
             mfe=(price/min(c["low"] for c in w)-1)*100; mae=(price/max(c["high"] for c in w)-1)*100
         out[f"mfe_{h}h_pct"]=round(mfe,4); out[f"mae_{h}h_pct"]=round(mae,4)
+    # Diagnostic ATR-based bracket simulation. This is research only, not a
+    # recommended trading rule. Use the 4H ATR known at signal time, then walk
+    # forward 1H OHLC candles. If TP and SL are both touched in one candle,
+    # mark the event ambiguous rather than assuming a favorable ordering.
+    atr_pct=out.get("4h_atr14_pct","")
+    if atr_pct not in ("",None):
+        try:
+            risk_pct=float(atr_pct)/100.0
+            direction=1 if e["direction"]=="LONG" else -1
+            future=[c for c in c1 if c["ts"]>=entry["ts"] and c["ts"]<entry["ts"]+72*3600000]
+            for tp_r in (1.5,2.0):
+                target=price*(1+direction*tp_r*risk_pct)
+                stop=price*(1-direction*1.0*risk_pct)
+                outcome="NO_HIT_72H"; hit_time=""
+                for candle in future:
+                    if direction==1:
+                        hit_tp=candle["high"]>=target
+                        hit_sl=candle["low"]<=stop
+                    else:
+                        hit_tp=candle["low"]<=target
+                        hit_sl=candle["high"]>=stop
+                    if hit_tp and hit_sl:
+                        outcome="AMBIGUOUS_SAME_1H_BAR"; hit_time=datetime.fromtimestamp(candle["ts"]/1000,tz=timezone.utc).isoformat(); break
+                    if hit_tp:
+                        outcome="TP_FIRST"; hit_time=datetime.fromtimestamp(candle["ts"]/1000,tz=timezone.utc).isoformat(); break
+                    if hit_sl:
+                        outcome="SL_FIRST"; hit_time=datetime.fromtimestamp(candle["ts"]/1000,tz=timezone.utc).isoformat(); break
+                key=f"bracket_1R_stop_{tp_r:g}R_tp"
+                out[key+"_outcome"]=outcome
+                out[key+"_hit_utc"]=hit_time
+                out[key+"_risk_atr4h_pct"]=round(risk_pct*100,4)
+        except (TypeError,ValueError):
+            pass
     return out
 
 def main():
