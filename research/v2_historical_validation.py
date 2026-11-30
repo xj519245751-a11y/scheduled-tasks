@@ -77,8 +77,9 @@ def rsi(values,period=14):
     rs=gain/loss.replace(0,float("nan"))
     return (100-100/(1+rs)).tolist()
 
-def timeframe_features(candles,run_ms,duration_ms):
-    eligible=[x for x in candles if x["ts"]+duration_ms<=run_ms]
+def timeframe_features(candles,asof_ms,duration_ms):
+    # Strict point-in-time features: only candles fully closed before this signal timestamp.
+    eligible=[x for x in candles if x["ts"]+duration_ms<=asof_ms]
     if len(eligible)<55:
         return {"bars":len(eligible),"trend":"INSUFFICIENT","rsi14":"","ema20":"","ema50":"","close":"","dist_ema20_pct":"","support20":"","resistance20":""}
     closes=[x["close"] for x in eligible]
@@ -98,7 +99,7 @@ def validate(e,c1,c4,c1d,run_started,instrument):
     observed=int(datetime.fromisoformat(e["observed_utc"]).timestamp()*1000)
     run_ms=int(run_started.timestamp()*1000)
     for label,candles_data,duration in (("1h",c1,3600000),("4h",c4,14400000),("1d",c1d,86400000)):
-        feats=timeframe_features(candles_data,run_ms,duration)
+        feats=timeframe_features(candles_data,observed,duration)
         for k,v in feats.items():
             out[f"{label}_{k}"]=v
     out["run_started_utc"]=run_started.isoformat()
