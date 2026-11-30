@@ -1,0 +1,40 @@
+name: V2 1H entry-exit research backtest
+
+on:
+  push:
+    branches:
+      - research/v2-historical-validation
+    paths:
+      - research/v2_entry_exit_backtest.py
+      - .github/workflows/v2-entry-exit-backtest.yml
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  backtest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: research/v2-historical-validation
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m pip install requests pandas
+      - name: Run V2-only 1H entry and exit simulation
+        env:
+          GH_READ_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python research/v2_entry_exit_backtest.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v2-1h-entry-exit-backtest
+          path: |
+            v2_entry_exit_backtest.csv
+            v2_entry_exit_backtest_summary.csv
+            v2_entry_exit_backtest_summary.json
+          if-no-files-found: error
+          retention-days: 14
