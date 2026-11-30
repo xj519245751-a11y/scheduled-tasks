@@ -112,20 +112,40 @@ def main():
                 def first_cross(test):
                     hit=next((r for r in snapshots if test(r)),None)
                     return hit
+                # A warning is only counted as an early transition if the
+                # first available post-scan snapshot was aligned with the original
+                # signal. If already opposite at baseline, report that separately;
+                # never mislabel it as an early warning.
+                first_directional = snapshots[0]
+                baseline = {
+                    "h1_macd_aligned": first_directional["h1_macd_sign"] == direction,
+                    "h1_trend_aligned": first_directional["h1_trend"] == ("BULL" if direction==1 else "BEAR"),
+                    "h4_trend_aligned": first_directional["h4_trend"] == ("BULL" if direction==1 else "BEAR"),
+                }
+                later = snapshots[1:]
+                def first_later(test):
+                    return next((r for r in later if test(r)),None)
                 checks={
-                    "h1_rsi_drop_5":first_cross(lambda r:r["direction_adjusted_h1_rsi_change"]<=-5),
-                    "h1_macd_sign_flip":first_cross(lambda r:r["h1_macd_against_original"]),
-                    "h1_trend_flip":first_cross(lambda r:r["h1_trend_against_original"]),
-                    "h4_trend_flip":first_cross(lambda r:r["h4_trend_against_original"]),
+                    "h1_rsi_drop_5":first_later(lambda r:(r["h1_rsi14"]-first_directional["h1_rsi14"])*direction<=-5),
+                    "h1_macd_sign_flip":first_later(lambda r:r["h1_macd_sign"]==-direction) if baseline["h1_macd_aligned"] else None,
+                    "h1_trend_flip":first_later(lambda r:r["h1_trend"]==("BEAR" if direction==1 else "BULL")) if baseline["h1_trend_aligned"] else None,
+                    "h4_trend_flip":first_later(lambda r:r["h4_trend"]==("BEAR" if direction==1 else "BULL")) if baseline["h4_trend_aligned"] else None,
                 }
                 summary={"symbol":symbol,"pair_no":pair_no,"original_direction":a["direction"],
                          "first_signal_utc":a["reported_utc"],"flip_signal_utc":b["reported_utc"],
                          "gap_hours":round(gap,3),"snapshots":len(snapshots),
-                         "initial_h1_rsi":first["h1_rsi14"],"last_h1_rsi":snapshots[-1]["h1_rsi14"],
-                         "initial_h4_rsi":first["h4_rsi14"],"last_h4_rsi":snapshots[-1]["h4_rsi14"]}
+                         "initial_h1_rsi":first_directional["h1_rsi14"],"last_h1_rsi":snapshots[-1]["h1_rsi14"],
+                         "initial_h4_rsi":first_directional["h4_rsi14"],"last_h4_rsi":snapshots[-1]["h4_rsi14"],
+                         "h1_macd_aligned_at_baseline":baseline["h1_macd_aligned"],
+                         "h1_trend_aligned_at_baseline":baseline["h1_trend_aligned"],
+                         "h4_trend_aligned_at_baseline":baseline["h4_trend_aligned"]}
                 for name,hit in checks.items():
                     summary[name+"_seen"]=bool(hit)
                     summary[name+"_lead_hours"]=round(hit["hours_until_flip"],2) if hit else None
+                    summary[name+"_already_against_at_baseline"]=(
+                        name=="h1_macd_sign_flip" and not baseline["h1_macd_aligned"] or
+                        name=="h1_trend_flip" and not baseline["h1_trend_aligned"] or
+                        name=="h4_trend_flip" and not baseline["h4_trend_aligned"])
                 pair_rows.append(summary)
             print(f"[{n}/{len(by_symbol)}] {symbol}: {len(by_symbol[symbol])} reversal pairs")
         except Exception as exc:
