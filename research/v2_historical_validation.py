@@ -1,0 +1,116 @@
+import csv, io, json, os, re, time, zipfile
+from datetime import datetime, timezone
+import requests, pandas as pd
+
+REPO = "xj519245751-a11y/scheduled-tasks"
+TOKEN = os.environ["GH_READ_TOKEN"]
+JOBS = [139744969971,140077597378,140356900850,140645513601,140890739359,141032947823,141244209462]
+HORIZONS = (1,4,8,24)
+gh = requests.Session()
+gh.headers.update({"Authorization": "Bearer "+TOKEN, "Accept":"application/vnd.github+json", "X-GitHub-Api-Version":"2022-11-28"})
+okx = requests.Session()
+okx.headers.update({"User-Agent":"v2-historical-validation/1.0"})
+
+def job_log(job):
+    r=gh.get(f"https://api.github.com/repos/{REPO}/actions/jobs/{job}/logs",timeout=45); r.raise_for_status()
+    b=io.BytesIO(r.content)
+    if zipfile.is_zipfile(b):
+        with zipfile.ZipFile(b) as z:
+            return "\n".join(z.read(n).decode("utf-8-sig",errors="replace") for n in z.namelist() if n.lower().endswith(".txt"))
+    return r.content.decode("utf-8-sig",errors="replace")
+
+def parse_events():
+    rx=re.compile(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z)\s+-\s+\*\*([A-Z0-9]+)\*\*\s+(.+?)\s*$")
+    out=[]
+    for job in JOBS:
+        for line in job_log(job).splitlines():
+            m=rx.search(line)
+            if not m: continue
+            detail=m.group(3).strip()
+            direction="SHORT" if ("转空" in detail or detail.startswith("绿")) else ("LONG" if ("转多" in detail or detail.startswith("红")) else "")
+            if direction:
+                out.append({"job_id":job,"symbol":m.group(2),"observed_utc":datetime.fromisoformat(m.group(1).replace("Z","+00:00")).isoformat(),"direction":direction,"signal_detail":detail})
+    return sorted(out,key=lambda x:(x["observed_utc"],x["symbol"]))
+
+def get(path,params):
+    for attempt in range(5):
+        r=okx.get("https://www.okx.com"+path,params=params,timeout=20); r.raise_for_status()
+        j=r.json()
+        if j.get("code")=="0": return j["data"]
+        if j.get("code") in ("50011","50013"): time.sleep(1+attempt); continue
+        raise RuntimeError(f"OKX {j.get('code')}: {j.get('msg')}")
+    raise RuntimeError("OKX rate limit/retry exhausted")
+
+def candles(inst,bar):
+    rows=get("/api/v5/market/candles",{"instId":inst,"bar":bar,"limit":"300"})
+    return sorted([{"ts":int(x[0]),"open":float(x[1]),"high":float(x[2]),"low":float(x[3]),"close":float(x[4])} for x in rows if len(x)>=9 and x[8]=="1"],key=lambda x:x["ts"])
+
+def hist(closes):
+    s=pd.Series(closes,dtype="float64")
+    return (s.ewm(span=12,adjust=False).mean()-s.ewm(span=26,adjust=False).mean()).pipe(lambda m:m-m.ewm(span=9,adjust=False).mean()).tolist()
+
+def validate(e,c1,c4):
+    out=dict(e); out["inst_id"]=e["symbol"]+"-USDT-SWAP"
+    observed=int(datetime.fromisoformat(e["observed_utc"]).timestamp()*1000)
+    eligible=[c for c in c4 if c["ts"]+14400000<=observed]
+    out["signal_4h_close_utc"]=""; out["macd_direction_match"]=""; out["macd_streak_bars"]=""
+    if eligible:
+        bar=eligible[-1]; idx=c4.index(bar)+1; hs=hist([c["close"] for c in c4[:idx]])
+        sign=1 if hs[-1]>0 else (-1 if hs[-1]<0 else 0); wanted=1 if e["direction"]=="LONG" else -1
+        streak=0
+        for v in reversed(hs):
+            s=1 if v>0 else (-1 if v<0 else 0)
+            if s!=sign or sign==0: break
+            streak+=1
+        out["signal_4h_close_utc"]=datetime.fromtimestamp((bar["ts"]+14400000)/1000,tz=timezone.utc).isoformat()
+        out["macd_direction_match"]=sign==wanted; out["macd_streak_bars"]=streak
+    entry=next((c for c in c1 if c["ts"]>=observed),None)
+    if not entry:
+        out["status"]="NO_POST_ALERT_1H_CANDLE"; return out
+    out["entry_utc"]=datetime.fromtimestamp(entry["ts"]/1000,tz=timezone.utc).isoformat()
+    price=entry["open"]; out["entry_price"]=price; out["status"]="OK"
+    direction=1 if e["direction"]=="LONG" else -1
+    for h in HORIZONS:
+        w=[c for c in c1 if entry["ts"]<=c["ts"]<entry["ts"]+h*3600000]
+        out[f"bars_{h}h"]=len(w)
+        if len(w)<h:
+            out[f"return_{h}h_pct"]=out[f"mfe_{h}h_pct"]=out[f"mae_{h}h_pct"]=""; continue
+        out[f"return_{h}h_pct"]=round((w[-1]["close"]/price-1)*100*direction,4)
+        if direction==1:
+            mfe=(max(c["high"] for c in w)/price-1)*100; mae=(min(c["low"] for c in w)/price-1)*100
+        else:
+            mfe=(price/min(c["low"] for c in w)-1)*100; mae=(price/max(c["high"] for c in w)-1)*100
+        out[f"mfe_{h}h_pct"]=round(mfe,4); out[f"mae_{h}h_pct"]=round(mae,4)
+    return out
+
+def main():
+    events=parse_events()
+    print(f"Parsed {len(events)} actual V2 signal events from {len(JOBS)} scan jobs")
+    if not events: raise RuntimeError("No signal rows parsed; refusing to fabricate results")
+    live={x["instId"] for x in get("/api/v5/public/instruments",{"instType":"SWAP"}) if x.get("state")=="live"}
+    results=[]
+    for i,symbol in enumerate(sorted({e["symbol"] for e in events}),1):
+        inst=symbol+"-USDT-SWAP"
+        matching=[e for e in events if e["symbol"]==symbol]
+        if inst not in live:
+            results.extend(dict(e,inst_id=inst,status="NOT_LIVE_OKX_SWAP") for e in matching); continue
+        try:
+            c1=candles(inst,"1H"); c4=candles(inst,"4H")
+            results.extend(validate(e,c1,c4) for e in matching)
+            print(f"[{i}] {symbol}: loaded {len(c1)} 1H and {len(c4)} 4H candles")
+        except Exception as ex:
+            results.extend(dict(e,inst_id=inst,status="DATA_ERROR:"+str(ex)[:100]) for e in matching)
+            print(f"[{i}] {symbol}: {ex}")
+        time.sleep(.06)
+    results.sort(key=lambda x:(x.get("observed_utc",""),x.get("symbol","")))
+    fields=sorted({k for row in results for k in row})
+    with open("v2_historical_validation.csv","w",newline="",encoding="utf-8-sig") as f:
+        w=csv.DictWriter(f,fieldnames=fields); w.writeheader(); w.writerows(results)
+    with open("v2_historical_validation.json","w",encoding="utf-8") as f: json.dump(results,f,ensure_ascii=False,indent=2)
+    ok=[r for r in results if r.get("status")=="OK"]
+    print(f"Finished {len(results)} signal events; {len(ok)} have a post-alert entry")
+    for h in HORIZONS:
+        vals=[float(r[f"return_{h}h_pct"]) for r in ok if r.get(f"return_{h}h_pct") not in ("",None)]
+        if vals: print(f"{h}h: n={len(vals)}, directional win rate={sum(v>0 for v in vals)/len(vals):.1%}, mean={sum(vals)/len(vals):.3f}%")
+        else: print(f"{h}h: no complete forward windows")
+if __name__=="__main__": main()
