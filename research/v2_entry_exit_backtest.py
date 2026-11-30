@@ -40,11 +40,14 @@ def fill_price(c,limit,direction):
     if c["open"]>=limit: return c["open"] if c["high"]>=c["open"] else None
     return limit if c["high"]>=limit else None
 
-def simulate(candles,entry_i,entry,stop,direction,scenario):
+def simulate(candles,entry_i,entry,stop,direction,scenario,skip_entry_bar=False):
     risk=entry-stop if direction=="LONG" else stop-entry
     if risk<=0: return {"status":"INVALID_STOP","entry":entry,"stop":stop}
     target=entry+(TP_R*risk if direction=="LONG" else -TP_R*risk)
-    future=candles[entry_i:entry_i+HORIZON_H]
+    # A passive EMA20 limit may fill intrabar. Its fill candle contains price
+    # action from before the fill, so exclude that entire candle to avoid look-ahead.
+    future_start=entry_i+(1 if skip_entry_bar else 0)
+    future=candles[future_start:future_start+HORIZON_H]
     if not future: return {"status":"NO_FUTURE","entry":entry,"stop":stop}
     for j,c in enumerate(future):
         if direction=="LONG":
@@ -118,7 +121,8 @@ def main():
                             stop=entry-stop_val if direction=="LONG" else entry+stop_val
                         else:
                             stop=stop_val
-                        result=simulate(c1,ei,entry,stop,direction,entry_name+"_"+stop_name)
+                        result=simulate(c1,ei,entry,stop,direction,entry_name+"_"+stop_name,
+                                        skip_entry_bar=(entry_name=="EMA20_RETEST"))
                         out.append({**common,**f,"scenario":entry_name+"_"+stop_name,**result,
                                     "entry_utc":datetime.fromtimestamp(c1[ei]["ts"]/1000,tz=timezone.utc).isoformat(),
                                     "entry_delay_minutes":round((c1[ei]["ts"]-signal)/60000,2),
