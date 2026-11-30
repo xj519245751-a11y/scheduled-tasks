@@ -109,10 +109,11 @@ def main():
              "indicators":{},"method":"Actual alert-time; first complete 1H close after alert; positive outcome = opposite V2 flip within 24h; controls require full 24h follow-up."}
     for label,col in (("H1_RSI_adverse_5","rsi_adverse_5"),("H1_MACD_flip","h1_macd_flip"),
                       ("H1_trend_flip","h1_trend_flip"),("H4_trend_flip","h4_trend_flip")):
-        tp=int(((valid.outcome=="REVERSAL_24H") & valid[col].fillna(False)).sum())
-        fn=int(((valid.outcome=="REVERSAL_24H") & ~valid[col].fillna(False)).sum())
-        fp=int(((valid.outcome=="NO_REVERSAL_24H") & valid[col].fillna(False)).sum())
-        tn=int(((valid.outcome=="NO_REVERSAL_24H") & ~valid[col].fillna(False)).sum())
+        flags=valid[col].fillna(False).astype(bool)
+        tp=int(((valid.outcome=="REVERSAL_24H") & flags).sum())
+        fn=int(((valid.outcome=="REVERSAL_24H") & ~flags).sum())
+        fp=int(((valid.outcome=="NO_REVERSAL_24H") & flags).sum())
+        tn=int(((valid.outcome=="NO_REVERSAL_24H") & ~flags).sum())
         summary["indicators"][label]={"TP":tp,"FN":fn,"FP":fp,"TN":tn,
             "precision":round(tp/(tp+fp),4) if tp+fp else None,
             "recall":round(tp/(tp+fn),4) if tp+fn else None,
