@@ -84,9 +84,7 @@ def main():
             c1=base.candles(inst,"1H")
             c4=base.candles(inst,"4H")
             for pair_no,(a,b,gap) in enumerate(by_symbol[symbol],1):
-                start=ms(a["run_started_utc"])
-                end=ms(b["run_started_utc"])
-                direction=1 if a["direction"]=="LONG" else -1
+                # Strict event-time path: only fully closed 1H snapshots after the\n                # actual alert/report timestamp and before the opposite alert.\n                start=ms(a["reported_utc"])\n                end=ms(b["reported_utc"])\n                direction=1 if a["direction"]=="LONG" else -1
                 snapshots=[]
                 for c in c1:
                     asof=c["ts"]+H1
