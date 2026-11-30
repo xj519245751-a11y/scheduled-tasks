@@ -53,7 +53,7 @@ def main():
                 flip=min(opposing,key=lambda x:ew.ms(x["reported_utc"])) if opposing else None
                 reversed_24h=flip is not None
                 end=ew.ms(flip["reported_utc"]) if flip else deadline
-                common={"symbol":symbol,"job_id":e["job_id"],"direction":e["direction"],
+                common={"symbol":symbol,"rule_version":e.get("rule_version","V2_UNKNOWN"),"job_id":e["job_id"],"direction":e["direction"],
                         "signal_type":"streak","signal_utc":e["reported_utc"],
                         "outcome":"REVERSAL_24H" if reversed_24h else "NO_REVERSAL_24H",
                         "flip_signal_utc":flip["reported_utc"] if flip else "",
