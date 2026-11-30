@@ -132,14 +132,14 @@ def main():
                 def first_later(test):
                     return next((r for r in later if test(r)),None)
                 checks={
-                    "h1_rsi_drop_5":first_later(lambda r:(r["h1_rsi14"]-first_directional["h1_rsi14"])*direction<=-5),
+                    "h1_rsi_adverse_5":first_later(lambda r:(r["h1_rsi14"]-first_directional["h1_rsi14"])*direction<=-5),
                     "h1_macd_sign_flip":first_later(lambda r:r["h1_macd_sign"]==-direction) if baseline["h1_macd_aligned"] else None,
                     "h1_trend_flip":first_later(lambda r:r["h1_trend"]==("BEAR" if direction==1 else "BULL")) if baseline["h1_trend_aligned"] else None,
                     "h4_trend_flip":first_later(lambda r:r["h4_trend"]==("BEAR" if direction==1 else "BULL")) if baseline["h4_trend_aligned"] else None,
                 }
                 summary={"symbol":symbol,"pair_no":pair_no,"original_direction":a["direction"],
                          "first_signal_utc":a["reported_utc"],"flip_signal_utc":b["reported_utc"],
-                         "gap_hours":round(gap,3),"snapshots":len(snapshots),
+                         "gap_hours":round(gap,3),"snapshots":len(snapshots),\n                         "baseline_lag_minutes":round((ms(first_directional["snapshot_utc"])-start)/60000,2),
                          "initial_h1_rsi":first_directional["h1_rsi14"],"last_h1_rsi":snapshots[-1]["h1_rsi14"],
                          "initial_h4_rsi":first_directional["h4_rsi14"],"last_h4_rsi":snapshots[-1]["h4_rsi14"],
                          "h1_macd_aligned_at_baseline":baseline["h1_macd_aligned"],
@@ -162,7 +162,7 @@ def main():
     p.to_csv("v2_reversal_early_warning_pairs.csv",index=False,encoding="utf-8-sig")
     valid=p[p.get("status",pd.Series(index=p.index,dtype=object)).isna()] if "status" in p else p
     metrics={}
-    for c in ("h1_rsi_drop_5_seen","h1_macd_sign_flip_seen","h1_trend_flip_seen","h4_trend_flip_seen"):
+    for c in ("h1_rsi_adverse_5_seen","h1_macd_sign_flip_seen","h1_trend_flip_seen","h4_trend_flip_seen"):
         if c in valid: metrics[c]={"pairs":int(valid[c].notna().sum()),"count":int(valid[c].fillna(False).astype(bool).sum())}
     with open("v2_reversal_early_warning_summary.json","w") as f:
         json.dump({"pair_count":len(pairs),"symbols":len(by_symbol),"valid_pairs":len(valid),
