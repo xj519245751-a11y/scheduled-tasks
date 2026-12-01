@@ -11,6 +11,7 @@ on:
       - research/v2_reversal_warning_case_control.py
       - research/v2_stage2_provisional_scoring.py
       - research/v2_stage2_review_engine.py
+      - research/test_v2_stage2_review_engine.py
       - .github/workflows/v2-entry-exit-backtest.yml
   workflow_dispatch:
 
@@ -34,6 +35,8 @@ jobs:
         with:
           python-version: "3.11"
       - run: python -m pip install requests pandas
+      - name: Test second-stage review engine fail-closed behavior
+        run: python -m unittest research/test_v2_stage2_review_engine.py -v
       - name: Run V2-only 1H entry and exit simulation
         env:
           GH_READ_TOKEN: ${{ secrets.GITHUB_TOKEN }}
