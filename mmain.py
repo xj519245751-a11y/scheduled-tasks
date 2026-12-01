@@ -21,7 +21,6 @@ BASE_URL = "https://www.okx.com"
 BAR = "4H"                  # K 线周期
 LIMIT = 300                 # 取多少根 K 线（OKX 上限 300）
 MIN_CONSECUTIVE = 16        # 连续同色柱至少多少根才算信号
-MIN_VOL_3D = 10_000_000     # 近 3 天成交额下限（USDT），低于它的不推送
 MIN_VOL_24H = 1_000_000      # 最近 24 小时成交额下限（USDT），低于它的不推送
 FLIP_MAX_AGE = 3            # 刚转色：转色后不超过几根
 FLIP_MIN_PREV = 16          # 刚转色：转色前至少连续同色几根
@@ -129,7 +128,7 @@ def analyze(df):
     ratio = (vol_3d / 3) / (prev / 7) if prev > 0 else float("nan")
     info = {"count": count, "sign": sign, "vol_24h": vol_24h,
             "vol_2d": vol_2d, "vol_3d": vol_3d, "ratio": ratio,
-            "low_vol": (vol_3d < MIN_VOL_3D or vol_24h < MIN_VOL_24H)}
+            "low_vol": (vol_24h < MIN_VOL_24H)}
 
     # 类型一：连续同色柱
     if count >= MIN_CONSECUTIVE:
@@ -203,7 +202,7 @@ def build_report(results, total, n_low):
     n_green = len(streaks) - n_red
 
     parts = [f"共扫描 {total} 个合约｜连续同色 ≥{MIN_CONSECUTIVE} 根：红 {n_red}、绿 {n_green}｜"
-             f"成交额不足已过滤 {n_low} 个（近24小时 <{fmt_usd(MIN_VOL_24H)}U 或近3天 <{fmt_usd(MIN_VOL_3D)}U）"]
+             f"成交额不足已过滤 {n_low} 个（近24小时 <{fmt_usd(MIN_VOL_24H)}U）"]
 
     parts.append(f"## 🔄 刚转色（{len(flips)}）")
     parts.append("\n".join(flip_line(r) for r in flips[:SHOW_PER_GROUP]) if flips else "无")
@@ -292,6 +291,9 @@ def main():
     SHOW_PER_GROUP = keep
 
     report, n_flip, n_red, n_green = build_report(results, total, len(low_vol))
+    if not results:
+        print(f"没有符合推送条件的信号（24小时成交额必须 ≥ {fmt_usd(MIN_VOL_24H)}U）。本次不发送微信推送。")
+        return
     push(f"OKX MACD 转色{n_flip} 红{n_red} 绿{n_green}", report)
 
 
