@@ -13,15 +13,18 @@ V4_ARTIFACT_NAME = "okx-quant-v4-reports"
 BEIJING = ZoneInfo("Asia/Shanghai")
 API = "https://api.github.com"
 S = requests.Session()
-PUBLIC = requests.Session()
-PUBLIC.headers.update({"Accept":"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28","User-Agent":"daily-v2-v4-common-coins"})
+V4 = requests.Session()
+V4.headers.update({"Accept":"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28","User-Agent":"daily-v2-v4-common-coins"})
+V4_TOKEN = os.environ.get("V4_READ_TOKEN","").strip()
+if V4_TOKEN:
+    V4.headers["Authorization"] = f"Bearer {V4_TOKEN}"
 S.headers.update({"Accept":"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28","User-Agent":"daily-v2-v4-common-coins"})
 TOKEN = os.environ.get("GITHUB_TOKEN","").strip()
 if TOKEN:
     S.headers["Authorization"] = f"Bearer {TOKEN}"
 
 def api_json(url, params=None, public=False):
-    client = PUBLIC if public else S
+    client = V4 if public else S
     r = client.get(url, params=params, timeout=45)
     r.raise_for_status()
     return r.json()
@@ -90,7 +93,7 @@ def latest_v4_report(start,end):
         artifact = next((a for a in artifacts if a.get("name")==V4_ARTIFACT_NAME and not a.get("expired")),None)
         if not artifact:
             continue
-        response = PUBLIC.get(artifact["archive_download_url"],timeout=90)
+        response = V4.get(artifact["archive_download_url"],timeout=90)
         response.raise_for_status()
         try:
             archive = zipfile.ZipFile(io.BytesIO(response.content))
@@ -121,6 +124,8 @@ def push(title,body):
         raise RuntimeError(f"Server酱推送失败：{result}")
 
 def main():
+    if not V4_TOKEN:
+        raise RuntimeError("缺少 V4_READ_TOKEN：请在 scheduled-tasks 仓库 Actions secrets 中添加可读取私有仓库 okx-quant-v4 的 Fine-grained PAT（Actions: read）。")
     start,end,day = day_window()
     print(f"汇总北京时间日期：{day}；UTC窗口 {zulu(start)} 至 {zulu(end)}")
     v2,nruns,nlogs = get_v2_signals(start,end)
