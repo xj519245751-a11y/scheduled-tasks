@@ -26,5 +26,6 @@ jobs:
       - name: Build and push daily common coin report
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          V4_READ_TOKEN: ${{ secrets.V4_READ_TOKEN }}
           SERVERCHAN_KEY_2: ${{ secrets.SERVERCHAN_KEY_2 }}
         run: python daily_common_coins.py
