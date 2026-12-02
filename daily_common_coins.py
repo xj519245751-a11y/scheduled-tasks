@@ -38,8 +38,17 @@ def zulu(dt):
     return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 def list_runs(repo, workflow, start, end):
+    created = f"{zulu(start)}..{zulu(end-timedelta(seconds=1))}"
+    if repo == V4_REPO:
+        # Use the repository-wide runs endpoint for private-repository compatibility,
+        # then filter by the exact workflow path. This avoids a 404 from the
+        # workflow-by-filename endpoint on some fine-grained-token configurations.
+        url = f"{API}/repos/{repo}/actions/runs"
+        data = api_json(url, {"per_page":100,"created":created}, public=True)
+        expected_path = f".github/workflows/{workflow}"
+        return [r for r in data.get("workflow_runs",[]) if r.get("path") == expected_path]
     url = f"{API}/repos/{repo}/actions/workflows/{workflow}/runs"
-    data = api_json(url, {"per_page":100,"created":f"{zulu(start)}..{zulu(end-timedelta(seconds=1))}"}, public=(repo == V4_REPO))
+    data = api_json(url, {"per_page":100,"created":created})
     return data.get("workflow_runs",[])
 
 def get_v2_signals(start,end):
