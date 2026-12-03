@@ -65,8 +65,8 @@ class DualReportTests(unittest.TestCase):
     def test_v4_symbol_map_rejects_duplicate_normalized_symbols(self):
         with self.assertRaisesRegex(RuntimeError, "duplicate normalized symbol BTC"):
             dual.build_v4_symbol_map([
-                {"symbol": "BTC/USDT:USDT"},
-                {"symbol": "BTC-USDT-SWAP"},
+                {"symbol": "BTC/USDT:USDT", "direction": "偏多", "score": 85},
+                {"symbol": "BTC-USDT-SWAP", "direction": "偏空", "score": 82},
             ])
 
     def test_v4_symbol_map_rejects_missing_symbol(self):
