@@ -213,12 +213,29 @@ def render_exchange(platform, v2, v2_runs, v2_logs, v4_rows, v4_run):
     if not common: joint_lines.append("当前日期没有找到同时出现在V2有效信号和V4扫描报告中的币种。")
     return v2_lines, v4_lines, joint_lines, len(common)
 
+MAX_PUSH_BODY_CHARS = 28000
+
+
+def prepare_push_body(body, max_chars=MAX_PUSH_BODY_CHARS):
+    """Keep the WeChat payload bounded and make any omission explicit."""
+    if len(body) <= max_chars:
+        return body
+    marker = "\\n\\n【推送内容过长，已截断；完整报告请查看本次 GitHub Actions 日志】"
+    keep = max_chars - len(marker)
+    if keep <= 0:
+        raise ValueError("Push body limit is too small.")
+    return body[:keep].rstrip() + marker
+
+
 def push(title, body):
     key = os.environ.get("SERVERCHAN_KEY_2","").strip()
     if not key: raise RuntimeError("缺少 SERVERCHAN_KEY_2，无法推送微信。")
     match = re.match(r"sctp(\d+)t",key)
     url = f"https://{match.group(1)}.push.ft07.com/send/{key}.send" if match else f"https://sctapi.ftqq.com/{key}.send"
-    response = requests.post(url,json={"title":title[:30],"desp":body[:30000]},timeout=30)
+    push_body = prepare_push_body(body)
+    if len(push_body) < len(body):
+        print(f"微信推送正文已按 {MAX_PUSH_BODY_CHARS} 字符限制截断；完整报告保留在 Actions 日志。")
+    response = requests.post(url,json={"title":title[:30],"desp":push_body},timeout=30)
     response.raise_for_status()
     result = response.json()
     try:
