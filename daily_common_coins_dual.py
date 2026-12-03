@@ -34,8 +34,17 @@ def zulu(dt):
 
 def list_runs(repo, workflow, start, end, private_v4=False):
     created = f"{zulu(start)}..{zulu(end-timedelta(seconds=1))}"
+    if private_v4:
+        # Match the proven original OKX joint scanner path: repository-wide
+        # listing is more compatible with fine-grained tokens than the
+        # workflow-by-filename endpoint. Filter to the exact workflow path.
+        data = api_json(f"{API}/repos/{repo}/actions/runs",
+                        {"per_page":100,"created":created}, private_v4=True)
+        expected_path = f".github/workflows/{workflow}"
+        return [run for run in data.get("workflow_runs",[])
+                if run.get("path") == expected_path]
     data = api_json(f"{API}/repos/{repo}/actions/workflows/{workflow}/runs",
-                    {"per_page":100,"created":created}, private_v4=private_v4)
+                    {"per_page":100,"created":created})
     return data.get("workflow_runs", [])
 
 def parse_v2_log(text, platform, run_url):
