@@ -45,11 +45,11 @@ def parse_v2_log(text, platform, run_url):
         if "🔴红柱" in line or "红柱" in line: color = "红柱"
         elif "🟢绿柱" in line or "绿柱" in line: color = "绿柱"
         # Original OKX V2 final report format
-        flip = re.search(r"-\\s+\\*\\*([A-Z0-9]{2,})\\*\\*\\s+[红绿]\\d+根后转([红绿]).*?（(转多|转空)", line)
-        streak = re.search(r"-\\s+\\*\\*([A-Z0-9]{2,})\\*\\*\\s+([红绿])(\\d+)根(?:｜|$)", line)
+        flip = re.search(r"-\s+\*\*([A-Z0-9]{2,})\*\*\s+[红绿]\d+根后转([红绿]).*?（(转多|转空)", line)
+        streak = re.search(r"-\s+\*\*([A-Z0-9]{2,})\*\*\s+([红绿])(\d+)根(?:｜|$)", line)
         # Binance V2 report format: only final qualifying signal bullets are printed.
-        bflip = re.search(r"-\\s+\\*\\*([A-Z0-9]{2,})\\*\\*\\s+(转红/转多|转绿/转空)", line)
-        bstr = re.search(r"-\\s+\\*\\*([A-Z0-9]{2,})\\*\\*\\s+(\\d+)根｜", line)
+        bflip = re.search(r"-\s+\*\*([A-Z0-9]{2,})\*\*\s+(转红/转多|转绿/转空)", line)
+        bstr = re.search(r"-\s+\*\*([A-Z0-9]{2,})\*\*\s+(\d+)根｜", line)
         symbol = detail = None
         if flip:
             symbol, detail = flip.group(1), f"转为{flip.group(2)}柱（{flip.group(3)}）"
@@ -138,7 +138,7 @@ def render_exchange(platform, v2, v2_runs, v2_logs, v4_rows, v4_run):
 def push(title, body):
     key = os.environ.get("SERVERCHAN_KEY_2","").strip()
     if not key: raise RuntimeError("缺少 SERVERCHAN_KEY_2，无法推送微信。")
-    match = re.match(r"sctp(\\d+)t",key)
+    match = re.match(r"sctp(\d+)t",key)
     url = f"https://{match.group(1)}.push.ft07.com/send/{key}.send" if match else f"https://sctapi.ftqq.com/{key}.send"
     response = requests.post(url,json={"title":title[:30],"desp":body[:30000]},timeout=30)
     response.raise_for_status()
@@ -160,7 +160,7 @@ def main():
         section,count = render_exchange(platform,v2,nruns,nlogs,v4,run)
         sections.extend(section + [""])
         counts[platform] = count
-    message = "\\n".join([f"【V2 + V4 双平台联合筛选日报｜{day}】",""] + sections +
+    message = "\n".join([f"【V2 + V4 双平台联合筛选日报｜{day}】",""] + sections +
              [f"OKX共同币种：{counts['OKX']}个；Binance共同币种：{counts['Binance USDⓈ-M']}个",
               "三套业务中的联合筛选板块只比较同一交易所内的V2与V4，不跨交易所混合币种。",
               "此报告只用于信号交叉核对，不构成投资建议，不会自动下单。"])
