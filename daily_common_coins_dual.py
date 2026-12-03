@@ -185,9 +185,23 @@ def build_v4_symbol_map(v4_rows):
     return v4map
 
 
+def v4_qualified_symbol_map(v4_rows):
+    """Only formal candidates and watch-list rows can qualify for a V2+V4 intersection."""
+    qualified = []
+    for row in v4_rows:
+        direction = row.get("direction")
+        score = float(row.get("score", 0) or 0)
+        if (direction in ("偏多", "偏空") and score >= 80) or (
+            direction == "观望" and 70 <= score < 80
+        ):
+            qualified.append(row)
+    return build_v4_symbol_map(qualified)
+
+
 def render_exchange(platform, v2, v2_runs, v2_logs, v4_rows, v4_run):
     v4map = build_v4_symbol_map(v4_rows)
-    common = [(v2[s],v4map[s]) for s in sorted(v2) if s in v4map]
+    qualified_map = v4_qualified_symbol_map(v4_rows)
+    common = [(v2[s],qualified_map[s]) for s in sorted(v2) if s in qualified_map]
     v2_lines = [f"【{platform}】V2独立筛选",f"成功运行：{v2_runs}次；读取日志：{v2_logs}份；有效币种：{len(v2)}"]
     if v2:
         for symbol in sorted(v2):
@@ -203,10 +217,11 @@ def render_exchange(platform, v2, v2_runs, v2_logs, v4_rows, v4_run):
     if not formal: v4_lines.append("没有正式候选。")
     for x in sorted(watch,key=lambda x:float(x.get("score",0) or 0),reverse=True)[:10]:
         v4_lines.append(f"观察：{x.get('symbol')}｜评分{x.get('score')}｜{x.get('risk_notes','')}")
-    joint_lines = [f"【{platform}】V2 + V4联合筛选",f"V2有效币种：{len(v2)}；V4扫描币种：{len(v4map)}；共同币种：{len(common)}"]
+    joint_lines = [f"【{platform}】V2 + V4联合筛选",f"V2有效币种：{len(v2)}；V4扫描币种：{len(v4map)}；V4正式/观察对象：{len(qualified_map)}；交集：{len(common)}"]
     for a,b in common:
+        v4_class = "正式候选" if b.get("direction") in ("偏多","偏空") and float(b.get("score",0) or 0) >= 80 else "观察名单"
         joint_lines.extend([f"币种：{a['symbol']}",f"V2：{'；'.join(a['details'])}",
-                            f"V4：{b.get('direction','未知')}｜评分 {b.get('score','未知')}",
+                            f"V4分类：{v4_class}",f"V4：{b.get('direction','未知')}｜评分 {b.get('score','未知')}",
                             f"趋势：1小时 {b.get('trend_1h','未知')} / 4小时 {b.get('trend_4h','未知')}",
                             f"量比：{b.get('volume_ratio','未知')}｜RSI：{b.get('rsi_1h','未知')}",
                             f"依据：{b.get('reasons','无')}",f"风险：{b.get('risk_notes','无')}","----------------"])
