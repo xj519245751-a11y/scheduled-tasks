@@ -135,6 +135,17 @@ def build_report(results, total, n_low, failed):
     parts.append("仅为技术形态筛选，不构成投资建议；只读取公开行情，不执行交易。")
     return "\n\n".join(parts), len(flips), n_red, n_green
 
+def build_full_log_report(results, total, n_low, failed):
+    """Return an uncapped report for Actions-log parsing; restore push limit."""
+    global SHOW_PER_GROUP
+    keep = SHOW_PER_GROUP
+    try:
+        SHOW_PER_GROUP = 10 ** 6
+        return build_report(results, total, n_low, failed)[0]
+    finally:
+        SHOW_PER_GROUP = keep
+
+
 def push(title, body):
     key = os.environ.get("SERVERCHAN_KEY_2", "").strip()
     if not key:
@@ -190,12 +201,7 @@ def main():
     # Keep the WeChat message concise, but print every qualifying signal
     # to the Actions log so the daily V2/V4 intersection parser sees all rows.
     report, flips, red, green = build_report(results, len(symbols), n_low, failed)
-    keep = SHOW_PER_GROUP
-    try:
-        globals()["SHOW_PER_GROUP"] = 10 ** 6
-        full_log_report, _, _, _ = build_report(results, len(symbols), n_low, failed)
-    finally:
-        globals()["SHOW_PER_GROUP"] = keep
+    full_log_report = build_full_log_report(results, len(symbols), n_low, failed)
     print(full_log_report)
     push(f"Binance V2 MACD 转色{flips} 红{red} 绿{green}", report)
 
