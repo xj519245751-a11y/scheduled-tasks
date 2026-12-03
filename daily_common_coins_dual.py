@@ -88,12 +88,23 @@ def get_v2_signals(workflow, platform, start, end):
             try: archive = zipfile.ZipFile(io.BytesIO(response.content))
             except zipfile.BadZipFile:
                 print(f"Warning: {platform} V2 job log was not ZIP", job["id"]); continue
-            log_count += 1
             for name in archive.namelist():
                 if not name.lower().endswith((".txt",".log")): continue
-                parsed = parse_v2_log(archive.read(name).decode("utf-8",errors="replace"), platform, run.get("html_url",""))
+                log_text = archive.read(name).decode("utf-8",errors="replace")
+                # A successful job log is not necessarily a completed scanner
+                # report. Count only logs containing the platform's final
+                # report signature, so missing output cannot masquerade as
+                # a valid zero-signal day.
+                valid_report = (
+                    "共扫描" in log_text if platform == "OKX"
+                    else "平台：Binance USDⓈ-M USDT永续" in log_text
+                )
+                if not valid_report:
+                    continue
+                log_count += 1
+                parsed = parse_v2_log(log_text, platform, run.get("html_url",""))
                 for symbol, item in parsed.items():
-                    target = found.setdefault(symbol, {"symbol":symbol,"details":[],"runs":[]})
+                    target = found.setdefault(symbol, {"symbol":symbol, "details":[], "runs":[]})
                     for detail in item["details"]:
                         if detail not in target["details"]: target["details"].append(detail)
                     for url in item["runs"]:
