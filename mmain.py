@@ -1,11 +1,10 @@
 """
-Binance USDⓈ-M USDT 永续合约 MACD 扫描（4H）
-保留原 V2 策略逻辑，仅将 OKX 行情数据源切换为 Binance Futures 公共行情接口。
-推送内容：
-  1. 刚转色：之前连续同色很久，最近 1~3 根刚翻色
-  2. 红柱 / 绿柱连续 >= 16 根，并按趋势延续 / 反弹 / 回调分组
-  3. 过滤 24 小时成交额低于 100 万 USDT 的合约
-仅读取公开行情，不会下单，不需要 Binance API Key。
+OKX USDT 永续合约 MACD 扫描（4H）— 升级版
+推送内容分三块：
+  1. 刚转色：之前连续同色很久，最近 1~3 根刚翻色（最值得关注）
+  2. 红柱 / 绿柱连续 ≥ 16 根，并按「趋势延续 / 反弹 / 回调」分组
+  3. 自动排除成交额太小的币
+完整列表（含被过滤的）在 Actions 日志里。
 """
 import os
 import re
@@ -17,100 +16,74 @@ import pandas as pd
 import requests
 import urllib3
 
-# ================= 配置（保持原 V2 参数）=================
-BASE_URL = "https://fapi.binance.com"
-BAR = "4h"
-LIMIT = 300
-MIN_CONSECUTIVE = 16
-MIN_VOL_24H = 1_000_000
-FLIP_MAX_AGE = 3
-FLIP_MIN_PREV = 16
-SHOW_PER_GROUP = 12
-SLEEP = 0.2
-# ========================================================
+# ================= 配置（想调松紧，改这里）=================
+BASE_URL = "https://www.okx.com"
+BAR = "4H"                  # K 线周期
+LIMIT = 300                 # 取多少根 K 线（OKX 上限 300）
+MIN_CONSECUTIVE = 16        # 连续同色柱至少多少根才算信号
+MIN_VOL_24H = 1_000_000      # 最近 24 小时成交额下限（USDT），低于它的不推送
+FLIP_MAX_AGE = 3            # 刚转色：转色后不超过几根
+FLIP_MIN_PREV = 16          # 刚转色：转色前至少连续同色几根
+SHOW_PER_GROUP = 12         # 每组最多显示几个（其余见日志）
+INST_SUFFIX = "-USDT-SWAP"
+SLEEP = 0.2                 # 每个币之间的间隔，防止限频
+# ==========================================================
 
+# 只有本地网络报 SSL 错误时，才设置环境变量 NO_VERIFY_SSL=1 临时关闭校验
 VERIFY_SSL = os.environ.get("NO_VERIFY_SSL") != "1"
 if not VERIFY_SSL:
     urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 session = requests.Session()
-session.headers.update({"User-Agent": "V2-MACD-Scanner/1.0"})
 
 
-def api_get(path, params=None, retries=4):
-    """Binance Futures 公共 GET 请求，处理限频和临时网络错误。"""
+# ---------------------- 数据获取 ----------------------
+def api_get(path, params, retries=4):
+    """带重试的 GET；遇到限频会多等一会"""
     last_err = None
     for attempt in range(retries):
         try:
-            response = session.get(
-                BASE_URL + path, params=params or {}, timeout=20, verify=VERIFY_SSL
-            )
-            if response.status_code in (418, 429):
-                wait = min(3 + attempt * 3, 15)
-                print(f"Binance 限频 HTTP {response.status_code}，等待 {wait} 秒")
-                time.sleep(wait)
+            r = session.get(BASE_URL + path, params=params,
+                            timeout=15, verify=VERIFY_SSL)
+            j = r.json()
+            code = j.get("code")
+            if code == "0":
+                return j["data"]
+            if code in ("50011", "50013"):
+                time.sleep(2 + attempt * 2)
                 continue
-            response.raise_for_status()
-            data = response.json()
-            if isinstance(data, dict) and "code" in data and data["code"] < 0:
-                last_err = f"Binance API {data.get('code')}: {data.get('msg')}"
-                if data.get("code") in (-1003, -1008):
-                    time.sleep(3 + attempt * 2)
-                    continue
-                break
-            return data
-        except Exception as exc:
-            last_err = f"{type(exc).__name__}: {exc}"
+            last_err = f"{code} {j.get('msg')}"
+            break
+        except Exception as e:
+            last_err = str(e)
             time.sleep(1 + attempt)
-    raise RuntimeError(last_err or "Binance API 请求失败")
+    raise RuntimeError(last_err or "未知错误")
 
 
 def get_instruments():
-    """只取正在交易的 USDT 保证金 USDⓈ-M 永续合约。"""
-    data = api_get("/fapi/v1/exchangeInfo")
-    symbols = []
-    for item in data.get("symbols", []):
-        if (
-            item.get("status") == "TRADING"
-            and item.get("contractType") == "PERPETUAL"
-            and item.get("quoteAsset") == "USDT"
-            and item.get("marginAsset") == "USDT"
-        ):
-            symbols.append(item["symbol"])
-    return symbols
+    data = api_get("/api/v5/public/instruments", {"instType": "SWAP"})
+    return [d["instId"] for d in data
+            if d["instId"].endswith(INST_SUFFIX) and d.get("state") == "live"]
 
 
-def get_24h_quote_volumes():
-    """一次性读取全市场 24 小时统计，quoteVolume 的单位为 USDT。"""
-    data = api_get("/fapi/v1/ticker/24hr")
-    return {
-        item["symbol"]: float(item.get("quoteVolume") or 0)
-        for item in data
-        if item.get("symbol")
-    }
-
-
-def get_candles(symbol):
-    """获取 4H K 线，只保留已经收盘的 K 线。"""
+def get_candles(inst_id):
     try:
-        raw = api_get("/fapi/v1/klines", {
-            "symbol": symbol, "interval": BAR, "limit": LIMIT
-        })
-    except RuntimeError as exc:
-        print(f"  [跳过] {symbol}: {exc}")
+        raw = api_get("/api/v5/market/candles",
+                      {"instId": inst_id, "bar": BAR, "limit": LIMIT})
+    except RuntimeError as e:
+        print(f"  [跳过] {inst_id}: {e}")
         return None
-
-    now_ms = int(time.time() * 1000)
-    raw = [row for row in raw if len(row) >= 12 and int(row[6]) <= now_ms]
+    raw = [r for r in raw if r[8] == "1"]        # 只保留已收盘 K 线
     if len(raw) < 60:
         return None
-    raw.sort(key=lambda row: int(row[0]))
+    raw.reverse()                                # 旧 -> 新
     return pd.DataFrame({
-        "close": [float(row[4]) for row in raw],
-        "qvol": [float(row[7] or 0) for row in raw],
+        "close": [float(r[4]) for r in raw],
+        "qvol": [float(r[7] or 0) for r in raw],  # 每根 K 线的 USDT 成交额
     })
 
 
+# ---------------------- 指标计算 ----------------------
 def calculate_macd_hist(close, fast=12, slow=26, signal=9):
     ema_fast = close.ewm(span=fast, adjust=False).mean()
     ema_slow = close.ewm(span=slow, adjust=False).mean()
@@ -120,25 +93,27 @@ def calculate_macd_hist(close, fast=12, slow=26, signal=9):
 
 
 def streak_at(vals, end):
+    """以 end 位置为结尾，往前数连续同号的根数；返回 (根数, 符号)"""
     sign = np.sign(vals[end])
     if sign == 0:
         return 0, 0
-    count, index = 0, end
-    while index >= 0 and np.sign(vals[index]) == sign:
+    count, i = 0, end
+    while i >= 0 and np.sign(vals[i]) == sign:
         count += 1
-        index -= 1
+        i -= 1
     return count, int(sign)
 
 
 def trend_tag(sign, chg):
+    """红绿柱 + 这段时间价格涨跌 -> 是趋势延续，还是反弹/回调"""
     if abs(chg) < 0.01:
         return "➖横盘"
     if sign > 0:
         return "📈上涨延续" if chg > 0 else "↩️下跌中反弹"
-    return "📉下跌延续" if chg > 0 else "↩️上涨中回调"
+    return "📉下跌延续" if chg < 0 else "↩️上涨中回调"
 
 
-def analyze(df, exact_vol_24h):
+def analyze(df):
     close = df["close"].values
     q = df["qvol"].values
     hist = calculate_macd_hist(df["close"]).values
@@ -147,78 +122,69 @@ def analyze(df, exact_vol_24h):
     if sign == 0:
         return None
 
-    # 24h 成交额采用 Binance 24hr ticker 的滚动24小时 quoteVolume；
-    # 2天、3天成交额仍按已收盘4H K线 quote asset volume 累加。
-    vol_24h = exact_vol_24h
-    vol_2d = q[-12:].sum()
-    vol_3d = q[-18:].sum()
-    prev = q[-60:-18].sum()
+    # 成交额：4H 线每天 6 根，近 2 天 = 12 根，近 3 天 = 18 根
+    vol_24h, vol_2d, vol_3d = q[-6:].sum(), q[-12:].sum(), q[-18:].sum()
+    prev = q[-60:-18].sum()                      # 再往前 7 天
     ratio = (vol_3d / 3) / (prev / 7) if prev > 0 else float("nan")
-    info = {
-        "count": count, "sign": sign, "vol_24h": vol_24h,
-        "vol_2d": vol_2d, "vol_3d": vol_3d, "ratio": ratio,
-        "low_vol": vol_24h < MIN_VOL_24H
-    }
+    info = {"count": count, "sign": sign, "vol_24h": vol_24h,
+            "vol_2d": vol_2d, "vol_3d": vol_3d, "ratio": ratio,
+            "low_vol": (vol_24h < MIN_VOL_24H)}
 
+    # 类型一：连续同色柱
     if count >= MIN_CONSECUTIVE:
         chg = close[-1] / close[max(n - count - 1, 0)] - 1
-        strength = np.abs(hist[-3:])
-        if strength[2] > strength[1] > strength[0]:
+        a = np.abs(hist[-3:])
+        if a[2] > a[1] > a[0]:
             mom = "柱子放大"
-        elif strength[2] < strength[1] < strength[0]:
+        elif a[2] < a[1] < a[0]:
             mom = "柱子缩短"
         else:
             mom = "柱子持平"
         info.update(kind="streak", change=chg, mom=mom, tag=trend_tag(sign, chg))
         return info
 
+    # 类型二：刚转色（之前连续很久，最近刚翻色）
     if count <= FLIP_MAX_AGE and n > count:
-        previous_count, _ = streak_at(hist, n - count - 1)
-        if previous_count >= FLIP_MIN_PREV:
+        pc, _ = streak_at(hist, n - count - 1)
+        if pc >= FLIP_MIN_PREV:
             chg = close[-1] / close[n - count - 1] - 1
-            info.update(kind="flip", prev_count=previous_count, change=chg)
+            info.update(kind="flip", prev_count=pc, change=chg)
             return info
     return None
 
 
-def fmt_usd(value):
-    if value >= 1e8:
-        return f"{value / 1e8:.2f}亿"
-    if value >= 1e4:
-        return f"{value / 1e4:.0f}万"
-    return f"{value:.0f}"
+# ---------------------- 报告 ----------------------
+def fmt_usd(x):
+    if x >= 1e8:
+        return f"{x / 1e8:.2f}亿"
+    if x >= 1e4:
+        return f"{x / 1e4:.0f}万"
+    return f"{x:.0f}"
 
 
-def short(symbol):
-    return symbol[:-4] if symbol.endswith("USDT") else symbol
+def short(inst):
+    return inst.replace(INST_SUFFIX, "")
 
 
-def vol_text(result):
-    ratio_text = "" if np.isnan(result["ratio"]) else f"（日均为前7天的{result['ratio']:.1f}倍）"
-    return (
-        f"成交额：近24小时 {fmt_usd(result['vol_24h'])}U，"
-        f"近2天 {fmt_usd(result['vol_2d'])}U，近3天 {fmt_usd(result['vol_3d'])}U{ratio_text}"
-    )
+def vol_text(r):
+    rt = "" if np.isnan(r["ratio"]) else f"（日均为前7天的{r['ratio']:.1f}倍）"
+    return (f"成交额：近24小时 {fmt_usd(r['vol_24h'])}U，近2天 {fmt_usd(r['vol_2d'])}U，"
+            f"近3天 {fmt_usd(r['vol_3d'])}U{rt}")
 
 
-def streak_line(result):
-    color = "红" if result["sign"] > 0 else "绿"
-    return (
-        f"- **{short(result['symbol'])}** {color}{result['count']}根｜"
-        f"期间{result['change']:+.1%}｜{result['mom']}  \n"
-        f"  {vol_text(result)}"
-    )
+def streak_line(r):
+    color = "红" if r["sign"] > 0 else "绿"
+    return (f"- **{short(r['inst'])}** {color}{r['count']}根｜期间{r['change']:+.1%}｜{r['mom']}  \n"
+            f"  {vol_text(r)}")
 
 
-def flip_line(result):
-    now = "红" if result["sign"] > 0 else "绿"
-    before = "绿" if result["sign"] > 0 else "红"
-    direction = "转多" if result["sign"] > 0 else "转空"
-    return (
-        f"- **{short(result['symbol'])}** {before}{result['prev_count']}根后转{now}"
-        f"（{direction}，已{result['count']}根）｜转色后{result['change']:+.1%}  \n"
-        f"  {vol_text(result)}"
-    )
+def flip_line(r):
+    now = "红" if r["sign"] > 0 else "绿"
+    before = "绿" if r["sign"] > 0 else "红"
+    direction = "转多" if r["sign"] > 0 else "转空"
+    return (f"- **{short(r['inst'])}** {before}{r['prev_count']}根后转{now}"
+            f"（{direction}，已{r['count']}根）｜转色后{r['change']:+.1%}  \n"
+            f"  {vol_text(r)}")
 
 
 GROUP_ORDER = [
@@ -229,33 +195,27 @@ GROUP_ORDER = [
 
 
 def build_report(results, total, n_low):
-    flips = sorted(
-        [item for item in results if item["kind"] == "flip"],
-        key=lambda item: -item["vol_3d"]
-    )
-    streaks = [item for item in results if item["kind"] == "streak"]
-    n_red = sum(1 for item in streaks if item["sign"] > 0)
+    flips = sorted([r for r in results if r["kind"] == "flip"],
+                   key=lambda r: -r["vol_3d"])
+    streaks = [r for r in results if r["kind"] == "streak"]
+    n_red = sum(1 for r in streaks if r["sign"] > 0)
     n_green = len(streaks) - n_red
 
-    parts = [
-        f"Binance USDⓈ-M USDT永续｜共扫描 {total} 个合约｜"
-        f"连续同色 ≥{MIN_CONSECUTIVE} 根：红 {n_red}、绿 {n_green}｜"
-        f"成交额不足已过滤 {n_low} 个（滚动24小时 <{fmt_usd(MIN_VOL_24H)}U）"
-    ]
+    parts = [f"共扫描 {total} 个合约｜连续同色 ≥{MIN_CONSECUTIVE} 根：红 {n_red}、绿 {n_green}｜"
+             f"成交额不足已过滤 {n_low} 个（近24小时 <{fmt_usd(MIN_VOL_24H)}U）"]
+
     parts.append(f"## 🔄 刚转色（{len(flips)}）")
-    parts.append("\n".join(flip_line(item) for item in flips[:SHOW_PER_GROUP]) if flips else "无")
+    parts.append("\n".join(flip_line(r) for r in flips[:SHOW_PER_GROUP]) if flips else "无")
 
     for sign, tag in GROUP_ORDER:
-        group = sorted(
-            [item for item in streaks if item["sign"] == sign and item["tag"] == tag],
-            key=lambda item: -item["count"]
-        )
-        if not group:
+        grp = sorted([r for r in streaks if r["sign"] == sign and r["tag"] == tag],
+                     key=lambda r: -r["count"])
+        if not grp:
             continue
-        title = f"## {'🔴红柱' if sign > 0 else '🟢绿柱'} · {tag}（{len(group)}）"
-        body = "\n".join(streak_line(item) for item in group[:SHOW_PER_GROUP])
-        if len(group) > SHOW_PER_GROUP:
-            body += f"\n\n另有 {len(group) - SHOW_PER_GROUP} 个未显示，见 Actions 日志"
+        title = f"## {'🔴红柱' if sign > 0 else '🟢绿柱'} · {tag}（{len(grp)}）"
+        body = "\n".join(streak_line(r) for r in grp[:SHOW_PER_GROUP])
+        if len(grp) > SHOW_PER_GROUP:
+            body += f"\n\n另有 {len(grp) - SHOW_PER_GROUP} 个未显示，见 Actions 日志"
         parts += [title, body]
 
     parts.append(
@@ -263,90 +223,78 @@ def build_report(results, total, n_low):
         "**怎么看：** 倍数＞1 表示近期放量，＜1 表示缩量；"
         "柱子放大＝动能增强，缩短＝动能减弱；"
         "「反弹/回调」表示红绿柱与价格方向不一致，不是真正的趋势行情。\n\n"
-        "仅为技术形态筛选，不构成投资建议。"
-    )
+        "仅为技术形态筛选，不构成投资建议。")
     return "\n\n".join(parts), len(flips), n_red, n_green
 
 
-def push(title, description):
-    """Server酱推送；兼容 SCT 和 sctp 两种 SendKey。"""
+def push(title, desp):
+    """推送到微信（Server酱）。自动识别 SCT 和 sctp 两种 SendKey"""
     key = os.environ.get("SERVERCHAN_KEY", "").strip()
     if not key:
         print("未设置 SERVERCHAN_KEY，跳过推送")
         return
-    match = re.match(r"sctp(\d+)t", key)
-    url = (
-        f"https://{match.group(1)}.push.ft07.com/send/{key}.send"
-        if match else f"https://sctapi.ftqq.com/{key}.send"
-    )
+    m = re.match(r"sctp(\d+)t", key)
+    url = (f"https://{m.group(1)}.push.ft07.com/send/{key}.send" if m
+           else f"https://sctapi.ftqq.com/{key}.send")
     try:
-        response = requests.post(
-            url, json={"title": title[:30], "desp": description[:30000]}, timeout=20
-        )
-        print("推送结果:", response.status_code, response.text[:200])
-        response.raise_for_status()
-    except Exception as exc:
-        print("推送失败:", exc)
+        r = requests.post(url, json={"title": title[:30], "desp": desp[:30000]},
+                          timeout=20)
+        print("推送结果:", r.status_code, r.text[:200])
+    except Exception as e:
+        print("推送失败:", e)
 
 
+# ---------------------- 主流程 ----------------------
 def main():
-    print("获取 Binance USDⓈ-M USDT 永续合约列表...")
+    print("获取 OKX USDT 永续合约列表...")
     try:
         instruments = get_instruments()
-        volumes_24h = get_24h_quote_volumes()
-    except Exception as exc:
-        push("Binance扫描失败", f"获取合约或24小时行情失败：{exc}")
-        print("获取 Binance 行情失败:", exc)
+    except Exception as e:
+        push("OKX扫描失败", f"获取合约列表失败：{e}")
+        print("获取合约列表失败:", e)
         sys.exit(1)
 
-    instruments = [symbol for symbol in instruments if symbol in volumes_24h]
     total = len(instruments)
-    print(f"共 {total} 个可交易USDT永续合约，开始扫描（{BAR}）")
+    print(f"共 {total} 个合约，开始扫描（{BAR}）")
 
     results, low_vol, failed = [], [], 0
-    for index, symbol in enumerate(instruments, 1):
-        if volumes_24h[symbol] < MIN_VOL_24H:
-            low_vol.append(symbol)
-            continue
-
-        df = get_candles(symbol)
+    for idx, inst in enumerate(instruments, 1):
+        df = get_candles(inst)
         if df is None:
             failed += 1
         else:
-            result = analyze(df, volumes_24h[symbol])
-            if result:
-                result["symbol"] = symbol
-                results.append(result)
-                kind = "转色" if result["kind"] == "flip" else "连续"
-                print(
-                    f"[{index}/{total}] {symbol} {kind} {result['count']}根 "
-                    f"{'红' if result['sign'] > 0 else '绿'} "
-                    f"24h成交额 {fmt_usd(result['vol_24h'])}U"
-                )
+            res = analyze(df)
+            if res:
+                res["inst"] = inst
+                if res["low_vol"]:
+                    low_vol.append(res)
+                else:
+                    results.append(res)
+                    kind = "转色" if res["kind"] == "flip" else "连续"
+                    print(f"[{idx}/{total}] {inst} {kind} {res['count']} 根 "
+                          f"{'红' if res['sign'] > 0 else '绿'}")
         time.sleep(SLEEP)
 
-    if failed > max(1, total * 0.3):
-        push("Binance扫描异常", f"{total} 个合约里有 {failed} 个K线获取失败，结果不可靠。")
+    if failed > total * 0.3:
+        push("OKX扫描异常", f"{total} 个合约里有 {failed} 个获取失败，结果不可靠。")
         print("失败过多，退出")
         sys.exit(1)
 
+    # 日志里打印全部结果（不受每组数量限制）
     global SHOW_PER_GROUP
     keep = SHOW_PER_GROUP
     SHOW_PER_GROUP = 10 ** 6
     full_report, _, _, _ = build_report(results, total, len(low_vol))
     print("\n" + full_report)
     if low_vol:
-        print("\n被24小时成交额过滤的合约数量：", len(low_vol))
+        print("\n被成交额过滤的：", ", ".join(short(r["inst"]) for r in low_vol))
     SHOW_PER_GROUP = keep
 
     report, n_flip, n_red, n_green = build_report(results, total, len(low_vol))
     if not results:
-        print(
-            f"没有符合推送条件的信号（滚动24小时成交额必须 ≥ "
-            f"{fmt_usd(MIN_VOL_24H)}U）。本次不发送微信推送。"
-        )
+        print(f"没有符合推送条件的信号（24小时成交额必须 ≥ {fmt_usd(MIN_VOL_24H)}U）。本次不发送微信推送。")
         return
-    push(f"Binance MACD 转色{n_flip} 红{n_red} 绿{n_green}", report)
+    push(f"OKX MACD 转色{n_flip} 红{n_red} 绿{n_green}", report)
 
 
 if __name__ == "__main__":
