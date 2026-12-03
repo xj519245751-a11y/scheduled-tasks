@@ -1,0 +1,175 @@
+# -*- coding: utf-8 -*-
+"""Dual-exchange V2+V4 common-coins report. Keeps OKX and Binance intersections separate."""
+import io, json, os, re, sys, zipfile
+from datetime import datetime, time, timedelta, timezone
+from zoneinfo import ZoneInfo
+import requests
+
+V2_REPO = "xj519245751-a11y/scheduled-tasks"
+V4_REPO = "xj519245751-a11y/okx-quant-v4"
+BEIJING = ZoneInfo("Asia/Shanghai")
+API = "https://api.github.com"
+TOKEN = os.environ.get("GITHUB_TOKEN", "").strip()
+V4_TOKEN = os.environ.get("V4_READ_TOKEN", "").strip()
+S = requests.Session()
+V4 = requests.Session()
+for client in (S, V4):
+    client.headers.update({"Accept":"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28","User-Agent":"dual-exchange-v2-v4-common-coins"})
+if TOKEN: S.headers["Authorization"] = f"Bearer {TOKEN}"
+if V4_TOKEN: V4.headers["Authorization"] = f"Bearer {V4_TOKEN}"
+
+def api_json(url, params=None, private_v4=False):
+    client = V4 if private_v4 else S
+    response = client.get(url, params=params, timeout=60)
+    response.raise_for_status()
+    return response.json()
+
+def day_window():
+    now = datetime.now(BEIJING)
+    start = datetime.combine(now.date(), time.min, tzinfo=BEIJING)
+    return start.astimezone(timezone.utc), (start + timedelta(days=1)).astimezone(timezone.utc), now.date()
+
+def zulu(dt):
+    return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+def list_runs(repo, workflow, start, end, private_v4=False):
+    created = f"{zulu(start)}..{zulu(end-timedelta(seconds=1))}"
+    data = api_json(f"{API}/repos/{repo}/actions/workflows/{workflow}/runs",
+                    {"per_page":100,"created":created}, private_v4=private_v4)
+    return data.get("workflow_runs", [])
+
+def parse_v2_log(text, platform, run_url):
+    found = {}
+    color = ""
+    for line in text.splitlines():
+        if "🔴红柱" in line or "红柱" in line: color = "红柱"
+        elif "🟢绿柱" in line or "绿柱" in line: color = "绿柱"
+        # Original OKX V2 final report format
+        flip = re.search(r"-\\s+\\*\\*([A-Z0-9]{2,})\\*\\*\\s+[红绿]\\d+根后转([红绿]).*?（(转多|转空)", line)
+        streak = re.search(r"-\\s+\\*\\*([A-Z0-9]{2,})\\*\\*\\s+([红绿])(\\d+)根(?:｜|$)", line)
+        # Binance V2 report format: only final qualifying signal bullets are printed.
+        bflip = re.search(r"-\\s+\\*\\*([A-Z0-9]{2,})\\*\\*\\s+(转红/转多|转绿/转空)", line)
+        bstr = re.search(r"-\\s+\\*\\*([A-Z0-9]{2,})\\*\\*\\s+(\\d+)根｜", line)
+        symbol = detail = None
+        if flip:
+            symbol, detail = flip.group(1), f"转为{flip.group(2)}柱（{flip.group(3)}）"
+        elif streak:
+            symbol, detail = streak.group(1), f"连续{streak.group(3)}根{streak.group(2)}柱"
+        elif bflip:
+            symbol, detail = bflip.group(1), bflip.group(2)
+        elif bstr:
+            symbol, detail = bstr.group(1), f"{color or 'MACD'}连续{bstr.group(2)}根"
+        if symbol:
+            item = found.setdefault(symbol, {"symbol":symbol,"details":[],"runs":[]})
+            if detail not in item["details"]: item["details"].append(detail)
+            if run_url and run_url not in item["runs"]: item["runs"].append(run_url)
+    return found
+
+def get_v2_signals(workflow, platform, start, end):
+    runs = list_runs(V2_REPO, workflow, start, end)
+    found, log_count = {}, 0
+    for run in runs:
+        if run.get("status") != "completed" or run.get("conclusion") != "success": continue
+        jobs = api_json(run["jobs_url"]).get("jobs", [])
+        for job in jobs:
+            if job.get("conclusion") != "success": continue
+            response = S.get(f"{API}/repos/{V2_REPO}/actions/jobs/{job['id']}/logs", timeout=60)
+            response.raise_for_status()
+            try: archive = zipfile.ZipFile(io.BytesIO(response.content))
+            except zipfile.BadZipFile:
+                print(f"Warning: {platform} V2 job log was not ZIP", job["id"]); continue
+            log_count += 1
+            for name in archive.namelist():
+                if not name.lower().endswith((".txt",".log")): continue
+                parsed = parse_v2_log(archive.read(name).decode("utf-8",errors="replace"), platform, run.get("html_url",""))
+                for symbol, item in parsed.items():
+                    target = found.setdefault(symbol, {"symbol":symbol,"details":[],"runs":[]})
+                    for detail in item["details"]:
+                        if detail not in target["details"]: target["details"].append(detail)
+                    for url in item["runs"]:
+                        if url not in target["runs"]: target["runs"].append(url)
+    return found, len(runs), log_count
+
+def latest_v4_report(workflow, artifact_name, start, end):
+    runs = list_runs(V4_REPO, workflow, start, end, private_v4=True)
+    runs = sorted([r for r in runs if r.get("status")=="completed" and r.get("conclusion")=="success"],
+                  key=lambda r:r.get("created_at",""), reverse=True)
+    for run in runs:
+        artifacts = api_json(run["artifacts_url"], private_v4=True).get("artifacts",[])
+        artifact = next((a for a in artifacts if a.get("name")==artifact_name and not a.get("expired")),None)
+        if not artifact: continue
+        response = V4.get(artifact["archive_download_url"],timeout=90)
+        response.raise_for_status()
+        try: archive = zipfile.ZipFile(io.BytesIO(response.content))
+        except zipfile.BadZipFile: continue
+        files = sorted(n for n in archive.namelist() if n.startswith("reports/") and n.endswith(".json"))
+        if not files: continue
+        payload = json.loads(archive.read(files[-1]).decode("utf-8-sig"))
+        rows = payload if isinstance(payload,list) else payload.get("results",[])
+        return rows, run
+    raise RuntimeError(f"当天没有找到 {artifact_name} 成功扫描报告。")
+
+def base_symbol(value):
+    value = str(value or "").strip().upper()
+    if "/" in value: value = value.split("/",1)[0]
+    if "-" in value: value = value.split("-",1)[0]
+    if value.endswith(":USDT"): value = value[:-5]
+    if value.endswith("USDT"): value = value[:-4]
+    return value
+
+def render_exchange(platform, v2, v2_runs, v2_logs, v4_rows, v4_run):
+    v4map = {base_symbol(x.get("symbol") or x.get("base")):x for x in v4_rows
+             if base_symbol(x.get("symbol") or x.get("base"))}
+    common = [(v2[s],v4map[s]) for s in sorted(v2) if s in v4map]
+    lines = [f"【{platform}｜V2 + V4 联合筛选】",
+             f"V2成功运行：{v2_runs}次；读取日志：{v2_logs}份；V2有效币种：{len(v2)}",
+             f"V4报告时间：{v4_run.get('created_at','')} UTC；V4扫描币种：{len(v4map)}",
+             f"共同币种：{len(common)}个", "========== 共同币种 =========="]
+    for a,b in common:
+        lines.extend([f"币种：{a['symbol']}", f"V2：{'；'.join(a['details'])}",
+                      f"V4：{b.get('direction','未知')}｜评分 {b.get('score','未知')}",
+                      f"趋势：1小时 {b.get('trend_1h','未知')} / 4小时 {b.get('trend_4h','未知')}",
+                      f"量比：{b.get('volume_ratio','未知')}｜RSI：{b.get('rsi_1h','未知')}",
+                      f"依据：{b.get('reasons','无')}",f"风险：{b.get('risk_notes','无')}","----------------"])
+    if not common: lines.append("当前日期没有找到同时出现在 V2 有效信号和 V4 扫描报告中的币种。")
+    lines.append("说明：共同出现不代表方向一致；仅作信号交叉核对，不自动下单。")
+    return lines, len(common)
+
+def push(title, body):
+    key = os.environ.get("SERVERCHAN_KEY_2","").strip()
+    if not key: raise RuntimeError("缺少 SERVERCHAN_KEY_2，无法推送微信。")
+    match = re.match(r"sctp(\\d+)t",key)
+    url = f"https://{match.group(1)}.push.ft07.com/send/{key}.send" if match else f"https://sctapi.ftqq.com/{key}.send"
+    response = requests.post(url,json={"title":title[:30],"desp":body[:30000]},timeout=30)
+    response.raise_for_status()
+    result = response.json()
+    if result.get("code") != 0: raise RuntimeError(f"Server酱推送失败：{result}")
+
+def main():
+    if not V4_TOKEN: raise RuntimeError("缺少 V4_READ_TOKEN，无法读取私有 okx-quant-v4 仓库。")
+    start,end,day = day_window()
+    print(f"双平台 V2+V4 汇总｜北京时间 {day}｜UTC {zulu(start)} 至 {zulu(end)}")
+    sections, counts = [], {}
+    specs = [
+      ("OKX","scan2.yml","market_scan_v4.yml","okx-quant-v4-reports"),
+      ("Binance USDⓈ-M","binance_v2_scan.yml","binance_v4_scan.yml","binance-quant-v4-reports")
+    ]
+    for platform,v2wf,v4wf,artifact in specs:
+        v2,nruns,nlogs = get_v2_signals(v2wf,platform,start,end)
+        v4,run = latest_v4_report(v4wf,artifact,start,end)
+        section,count = render_exchange(platform,v2,nruns,nlogs,v4,run)
+        sections.extend(section + [""])
+        counts[platform] = count
+    message = "\\n".join([f"【V2 + V4 双平台联合筛选日报｜{day}】",""] + sections +
+             [f"OKX共同币种：{counts['OKX']}个；Binance共同币种：{counts['Binance USDⓈ-M']}个",
+              "三套业务中的联合筛选板块只比较同一交易所内的V2与V4，不跨交易所混合币种。",
+              "此报告只用于信号交叉核对，不构成投资建议，不会自动下单。"])
+    print(message)
+    push(f"双平台V2+V4联合 {counts['OKX']}/{counts['Binance USDⓈ-M']}",message)
+    print("Dual-exchange V2+V4 report pushed successfully.")
+
+if __name__ == "__main__":
+    try: main()
+    except Exception as exc:
+        print(f"ERROR: {type(exc).__name__}: {exc}")
+        sys.exit(1)
