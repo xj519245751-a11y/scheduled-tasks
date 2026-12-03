@@ -74,6 +74,15 @@ def parse_v2_log(text, platform, run_url):
             if run_url and run_url not in item["runs"]: item["runs"].append(run_url)
     return found
 
+def is_valid_v2_report(log_text, platform):
+    """Distinguish a completed zero-signal report from missing scanner output."""
+    if platform == "OKX":
+        return "共扫描" in log_text
+    if platform == "Binance USDⓈ-M":
+        return "平台：Binance USDⓈ-M USDT永续" in log_text
+    return False
+
+
 def get_v2_signals(workflow, platform, start, end):
     runs = list_runs(V2_REPO, workflow, start, end)
     found, log_count, successful_runs = {}, 0, 0
@@ -95,10 +104,7 @@ def get_v2_signals(workflow, platform, start, end):
                 # report. Count only logs containing the platform's final
                 # report signature, so missing output cannot masquerade as
                 # a valid zero-signal day.
-                valid_report = (
-                    "共扫描" in log_text if platform == "OKX"
-                    else "平台：Binance USDⓈ-M USDT永续" in log_text
-                )
+                valid_report = is_valid_v2_report(log_text, platform)
                 if not valid_report:
                     continue
                 log_count += 1
