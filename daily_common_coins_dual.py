@@ -121,19 +121,30 @@ def render_exchange(platform, v2, v2_runs, v2_logs, v4_rows, v4_run):
     v4map = {base_symbol(x.get("symbol") or x.get("base")):x for x in v4_rows
              if base_symbol(x.get("symbol") or x.get("base"))}
     common = [(v2[s],v4map[s]) for s in sorted(v2) if s in v4map]
-    lines = [f"【{platform}｜V2 + V4 联合筛选】",
-             f"V2成功运行：{v2_runs}次；读取日志：{v2_logs}份；V2有效币种：{len(v2)}",
-             f"V4报告时间：{v4_run.get('created_at','')} UTC；V4扫描币种：{len(v4map)}",
-             f"共同币种：{len(common)}个", "========== 共同币种 =========="]
+    v2_lines = [f"【{platform}】V2独立筛选",f"成功运行：{v2_runs}次；读取日志：{v2_logs}份；有效币种：{len(v2)}"]
+    if v2:
+        for symbol in sorted(v2):
+            v2_lines.append(f"{symbol}：{'；'.join(v2[symbol]['details'])}")
+    else:
+        v2_lines.append("当日没有提取到有效V2信号。")
+    v4_lines = [f"【{platform}】V4独立筛选",f"扫描币种：{len(v4map)}；报告时间：{v4_run.get('created_at','')} UTC"]
+    formal = [x for x in v4_rows if x.get("direction") in ("偏多","偏空") and float(x.get("score",0) or 0) >= 80]
+    watch = [x for x in v4_rows if x.get("direction") == "观望" and 70 <= float(x.get("score",0) or 0) < 80]
+    v4_lines.extend([f"正式候选：{len(formal)}；观察名单：{len(watch)}"])
+    for x in sorted(formal,key=lambda x:float(x.get("score",0) or 0),reverse=True)[:10]:
+        v4_lines.append(f"{x.get('symbol')}｜{x.get('direction')}｜评分{x.get('score')}｜量比{x.get('volume_ratio')}｜RSI{x.get('rsi_1h')}｜{x.get('reasons','')}")
+    if not formal: v4_lines.append("没有正式候选。")
+    for x in sorted(watch,key=lambda x:float(x.get("score",0) or 0),reverse=True)[:10]:
+        v4_lines.append(f"观察：{x.get('symbol')}｜评分{x.get('score')}｜{x.get('risk_notes','')}")
+    joint_lines = [f"【{platform}】V2 + V4联合筛选",f"V2有效币种：{len(v2)}；V4扫描币种：{len(v4map)}；共同币种：{len(common)}"]
     for a,b in common:
-        lines.extend([f"币种：{a['symbol']}", f"V2：{'；'.join(a['details'])}",
-                      f"V4：{b.get('direction','未知')}｜评分 {b.get('score','未知')}",
-                      f"趋势：1小时 {b.get('trend_1h','未知')} / 4小时 {b.get('trend_4h','未知')}",
-                      f"量比：{b.get('volume_ratio','未知')}｜RSI：{b.get('rsi_1h','未知')}",
-                      f"依据：{b.get('reasons','无')}",f"风险：{b.get('risk_notes','无')}","----------------"])
-    if not common: lines.append("当前日期没有找到同时出现在 V2 有效信号和 V4 扫描报告中的币种。")
-    lines.append("说明：共同出现不代表方向一致；仅作信号交叉核对，不自动下单。")
-    return lines, len(common)
+        joint_lines.extend([f"币种：{a['symbol']}",f"V2：{'；'.join(a['details'])}",
+                            f"V4：{b.get('direction','未知')}｜评分 {b.get('score','未知')}",
+                            f"趋势：1小时 {b.get('trend_1h','未知')} / 4小时 {b.get('trend_4h','未知')}",
+                            f"量比：{b.get('volume_ratio','未知')}｜RSI：{b.get('rsi_1h','未知')}",
+                            f"依据：{b.get('reasons','无')}",f"风险：{b.get('risk_notes','无')}","----------------"])
+    if not common: joint_lines.append("当前日期没有找到同时出现在V2有效信号和V4扫描报告中的币种。")
+    return v2_lines, v4_lines, joint_lines, len(common)
 
 def push(title, body):
     key = os.environ.get("SERVERCHAN_KEY_2","").strip()
@@ -148,8 +159,9 @@ def push(title, body):
 def main():
     if not V4_TOKEN: raise RuntimeError("缺少 V4_READ_TOKEN，无法读取私有 okx-quant-v4 仓库。")
     start,end,day = day_window()
-    print(f"双平台 V2+V4 汇总｜北京时间 {day}｜UTC {zulu(start)} 至 {zulu(end)}")
-    sections, counts = [], {}
+    print(f"双平台 V2/V4 汇总｜北京时间 {day}｜UTC {zulu(start)} 至 {zulu(end)}")
+    sections = {"v2":[],"v4":[],"joint":[]}
+    counts = {}
     specs = [
       ("OKX","scan2.yml","market_scan_v4.yml","okx-quant-v4-reports"),
       ("Binance USDⓈ-M","binance_v2_scan.yml","binance_v4_scan.yml","binance-quant-v4-reports")
@@ -157,16 +169,22 @@ def main():
     for platform,v2wf,v4wf,artifact in specs:
         v2,nruns,nlogs = get_v2_signals(v2wf,platform,start,end)
         v4,run = latest_v4_report(v4wf,artifact,start,end)
-        section,count = render_exchange(platform,v2,nruns,nlogs,v4,run)
-        sections.extend(section + [""])
+        v2_lines,v4_lines,joint_lines,count = render_exchange(platform,v2,nruns,nlogs,v4,run)
+        sections["v2"].extend(v2_lines + [""])
+        sections["v4"].extend(v4_lines + [""])
+        sections["joint"].extend(joint_lines + [""])
         counts[platform] = count
-    message = "\n".join([f"【V2 + V4 双平台联合筛选日报｜{day}】",""] + sections +
-             [f"OKX共同币种：{counts['OKX']}个；Binance共同币种：{counts['Binance USDⓈ-M']}个",
-              "三套业务中的联合筛选板块只比较同一交易所内的V2与V4，不跨交易所混合币种。",
-              "此报告只用于信号交叉核对，不构成投资建议，不会自动下单。"])
+    message = "\\n".join(
+        [f"【双平台量化筛选日报｜北京时间 {day}】","",
+         "========== 第一部分：V2独立筛选 =========="] + sections["v2"] +
+        ["========== 第二部分：V4独立筛选 =========="] + sections["v4"] +
+        ["========== 第三部分：V2 + V4联合筛选 =========="] + sections["joint"] +
+        [f"共同币种统计：OKX {counts['OKX']}个；Binance {counts['Binance USDⓈ-M']}个",
+         "联合筛选只比较同一交易所内的V2与V4，不跨交易所混合币种。",
+         "仅作信号交叉核对，不构成投资建议，不会自动下单。"])
     print(message)
-    push(f"双平台V2+V4联合 {counts['OKX']}/{counts['Binance USDⓈ-M']}",message)
-    print("Dual-exchange V2+V4 report pushed successfully.")
+    push(f"双平台量化日报 OKX{counts['OKX']} BN{counts['Binance USDⓈ-M']}",message)
+    print("Dual-exchange three-section report pushed successfully.")
 
 if __name__ == "__main__":
     try: main()
