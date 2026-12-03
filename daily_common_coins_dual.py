@@ -168,13 +168,32 @@ def base_symbol(value):
     if value.endswith("USDT"): value = value[:-4]
     return value
 
+def validated_v4_score(row):
+    """Require a finite numeric V4 score in the scanner's 0-100 scoring range."""
+    raw = row.get("score")
+    if isinstance(raw, bool) or raw is None:
+        raise RuntimeError("V4 report row has a missing or invalid score.")
+    try:
+        score = float(raw)
+    except (TypeError, ValueError):
+        raise RuntimeError(f"V4 report row has a non-numeric score: {raw!r}")
+    import math
+    if not math.isfinite(score) or not 0 <= score <= 100:
+        raise RuntimeError(f"V4 report score is outside the valid 0-100 range: {raw!r}")
+    return score
+
+
 def build_v4_symbol_map(v4_rows):
-    """Normalize V4 symbols and reject collisions instead of silently overwriting."""
+    """Validate V4 rows, normalize symbols, and reject collisions."""
     v4map = {}
+    allowed_directions = {"偏多", "偏空", "观望"}
     for row in v4_rows:
         symbol = base_symbol(row.get("symbol") or row.get("base"))
         if not symbol:
             raise RuntimeError("V4 report contains a row without a recognizable symbol.")
+        if row.get("direction") not in allowed_directions:
+            raise RuntimeError(f"V4 report row has an invalid direction for {symbol}.")
+        validated_v4_score(row)
         if symbol in v4map:
             previous = v4map[symbol].get("symbol") or v4map[symbol].get("base")
             current = row.get("symbol") or row.get("base")
@@ -190,7 +209,7 @@ def v4_qualified_symbol_map(v4_rows):
     qualified = []
     for row in v4_rows:
         direction = row.get("direction")
-        score = float(row.get("score", 0) or 0)
+        score = validated_v4_score(row)
         if (direction in ("偏多", "偏空") and score >= 80) or (
             direction == "观望" and 70 <= score < 80
         ):
