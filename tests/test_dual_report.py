@@ -73,7 +73,7 @@ class DualReportTests(unittest.TestCase):
         flip = "- **BTC-USDT-SWAP** 绿18根后转红（转多，已2根）｜转色后+1.2%"
         streak = "- **ETH-USDT-SWAP** 红17根｜期间+2.0%｜柱子放大"
         parsed = dual.parse_v2_log(
-            "共扫描 300 个合约\\n" + flip + "\\n## 🔴红柱\\n" + streak,
+            "共扫描 300 个合约\n" + flip + "\n## 🔴红柱\n" + streak,
             "OKX", "https://example.invalid/okx-run"
         )
         self.assertIn("BTC-USDT-SWAP", parsed)
