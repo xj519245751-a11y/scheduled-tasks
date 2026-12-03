@@ -8,7 +8,7 @@ jobs:
     runs-on: [self-hosted, Windows, X64]
     steps:
       - name: Confirm this job runs on the local Windows computer
-        shell: powershell
+        shell: powershell -ExecutionPolicy Bypass -Command "& '{0}'"
         run: |
           Write-Host "SELF-HOSTED RUNNER TEST PASSED"
           Write-Host "Computer: $env:COMPUTERNAME"
