@@ -1,4 +1,7 @@
 import importlib.util
+import io
+import json
+import zipfile
 import unittest
 from datetime import datetime, timezone
 from unittest.mock import patch
@@ -51,6 +54,29 @@ class DualReportTests(unittest.TestCase):
         args, kwargs = api_mock.call_args
         self.assertEqual(args[0], f"{dual.API}/repos/{dual.V4_REPO}/actions/runs")
         self.assertTrue(kwargs["private_v4"])
+
+    def test_v4_artifact_extracts_report_json(self):
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as archive:
+            archive.writestr("reports/binance_swap_report_v4_20261203.json",
+                             json.dumps([{"symbol": "BTC/USDT:USDT"}]))
+            archive.writestr("data/ignored.csv", "symbol")
+        rows = dual.parse_v4_artifact_archive(buffer.getvalue())
+        self.assertEqual(rows, [{"symbol": "BTC/USDT:USDT"}])
+
+    def test_v4_artifact_rejects_unknown_json_schema(self):
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as archive:
+            archive.writestr("reports/report.json", json.dumps({"unexpected": []}))
+        with self.assertRaisesRegex(RuntimeError, "unsupported schema"):
+            dual.parse_v4_artifact_archive(buffer.getvalue())
+
+    def test_v4_artifact_rejects_zip_without_report(self):
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as archive:
+            archive.writestr("data/report.csv", "symbol")
+        with self.assertRaisesRegex(RuntimeError, "no reports"):
+            dual.parse_v4_artifact_archive(buffer.getvalue())
 
     def test_v4_formal_and_watch_lists_are_separated(self):
         v2 = {}
