@@ -1,0 +1,29 @@
+name: Binance V2 and Dual Report Static Tests
+on:
+  push:
+    branches: [feature/binance-usdm-adapter]
+    paths:
+      - 'mmain_binance.py'
+      - 'daily_common_coins_dual.py'
+      - 'tests/**'
+      - '.github/workflows/binance_adapter_tests.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  static-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feature/binance-usdm-adapter
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install requests numpy pandas
+      - name: Compile scanners and report builder
+        run: python -m py_compile mmain_binance.py daily_common_coins_dual.py
+      - name: Run parser and rule tests
+        run: |
+          mkdir -p tests
+          python -m unittest discover -s tests -v
