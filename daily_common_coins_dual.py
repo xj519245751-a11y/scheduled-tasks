@@ -177,7 +177,7 @@ def main():
         sections["v4"].extend(v4_lines + [""])
         sections["joint"].extend(joint_lines + [""])
         counts[platform] = count
-    message = "\\n".join(
+    message = "\n".join(
         [f"【双平台量化筛选日报｜北京时间 {day}】","",
          "========== 第一部分：V2独立筛选 =========="] + sections["v2"] +
         ["========== 第二部分：V4独立筛选 =========="] + sections["v4"] +
