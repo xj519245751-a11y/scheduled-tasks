@@ -149,6 +149,14 @@ def latest_v4_report(workflow, artifact_name, start, end):
         except (zipfile.BadZipFile, json.JSONDecodeError, RuntimeError) as exc:
             print(f"Warning: skip invalid V4 artifact {artifact_name} from run {run.get('id')}: {exc}")
             continue
+        if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
+            print(f"Warning: skip V4 artifact {artifact_name} from run {run.get('id')}: rows must be a list of objects")
+            continue
+        try:
+            build_v4_symbol_map(rows)
+        except (TypeError, ValueError, RuntimeError) as exc:
+            print(f"Warning: skip invalid V4 rows in {artifact_name} from run {run.get('id')}: {exc}")
+            continue
         return rows, run
     raise RuntimeError(f"当天没有找到 {artifact_name} 成功扫描报告。")
 
@@ -213,7 +221,12 @@ def push(title, body):
     response = requests.post(url,json={"title":title[:30],"desp":body[:30000]},timeout=30)
     response.raise_for_status()
     result = response.json()
-    if result.get("code") != 0: raise RuntimeError(f"Server酱推送失败：{result}")
+    try:
+        code = int(result.get("code"))
+    except (TypeError, ValueError):
+        code = -1
+    if code != 0:
+        raise RuntimeError(f"Server酱推送失败：{result}")
 
 def main():
     if not V4_TOKEN: raise RuntimeError("缺少 V4_READ_TOKEN，无法读取私有 okx-quant-v4 仓库。")
