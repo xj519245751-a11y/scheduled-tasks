@@ -1,5 +1,6 @@
 import importlib.util
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -31,6 +32,15 @@ class ScannerTests(unittest.TestCase):
 
     def test_v2_turnover_threshold_constant(self):
         self.assertEqual(v2.MIN_VOL_24H, 1_000_000)
+
+    def test_v2_report_shows_filtered_low_turnover_count(self):
+        report, *_ = v2.build_report([], total=120, n_low=37, failed=2)
+        self.assertIn("24h成交额不足过滤 37", report)
+
+    def test_v2_push_fails_loudly_when_secret_missing(self):
+        with patch.dict(v2.os.environ, {}, clear=True):
+            with self.assertRaisesRegex(RuntimeError, "缺少 SERVERCHAN_KEY_2"):
+                v2.push("test", "test")
 
 if __name__ == "__main__":
     unittest.main()
