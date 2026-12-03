@@ -1,4 +1,4 @@
-name: OKX MACD 扫描 V2
+name: Binance MACD 扫描 V2
 
 on:
   workflow_dispatch:
@@ -22,7 +22,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install requests pandas numpy
 
-      - name: Run V2 script
+      - name: Run V2 Binance script
         env:
           SERVERCHAN_KEY: ${{ secrets.SERVERCHAN_KEY_2 }}
         run: python mmain.py
