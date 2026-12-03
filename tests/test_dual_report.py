@@ -55,6 +55,13 @@ class DualReportTests(unittest.TestCase):
         self.assertEqual(args[0], f"{dual.API}/repos/{dual.V4_REPO}/actions/runs")
         self.assertTrue(kwargs["private_v4"])
 
+    def test_symbol_normalization_across_okx_and_binance_v4_formats(self):
+        self.assertEqual(dual.base_symbol("BTC-USDT-SWAP"), "BTC")
+        self.assertEqual(dual.base_symbol("BTC/USDT:USDT"), "BTC")
+        self.assertEqual(dual.base_symbol("1000SHIBUSDT"), "1000SHIB")
+        self.assertEqual(dual.base_symbol("1000SHIB/USDT:USDT"), "1000SHIB")
+        self.assertEqual(dual.base_symbol("ETH"), "ETH")
+
     def test_valid_zero_signal_report_is_not_confused_with_missing_log(self):
         self.assertTrue(dual.is_valid_v2_report(
             "共扫描 320 个合约｜连续同色", "OKX"
