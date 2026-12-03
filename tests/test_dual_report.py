@@ -55,6 +55,13 @@ class DualReportTests(unittest.TestCase):
         self.assertEqual(args[0], f"{dual.API}/repos/{dual.V4_REPO}/actions/runs")
         self.assertTrue(kwargs["private_v4"])
 
+    def test_push_body_is_capped_with_explicit_notice(self):
+        body = "A" * (dual.MAX_PUSH_BODY_CHARS + 100)
+        pushed = dual.prepare_push_body(body)
+        self.assertLessEqual(len(pushed), dual.MAX_PUSH_BODY_CHARS)
+        self.assertIn("完整报告请查看本次 GitHub Actions 日志", pushed)
+        self.assertEqual(dual.prepare_push_body("short report"), "short report")
+
     def test_v4_symbol_map_rejects_duplicate_normalized_symbols(self):
         with self.assertRaisesRegex(RuntimeError, "duplicate normalized symbol BTC"):
             dual.build_v4_symbol_map([
