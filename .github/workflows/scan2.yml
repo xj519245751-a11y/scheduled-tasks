@@ -22,6 +22,9 @@ jobs:
           python -m pip install --upgrade pip
           pip install requests pandas numpy
 
+      - name: Check Python syntax
+        run: python -m py_compile mmain.py
+
       - name: Run V2 Binance script
         env:
           SERVERCHAN_KEY: ${{ secrets.SERVERCHAN_KEY_2 }}
