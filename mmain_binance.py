@@ -187,8 +187,16 @@ def main():
         time.sleep(SLEEP)
     if candidates and failed > len(candidates) * 0.3:
         raise RuntimeError(f"Binance数据失败比例过高：{failed}/{len(candidates)}，本轮不推送")
+    # Keep the WeChat message concise, but print every qualifying signal
+    # to the Actions log so the daily V2/V4 intersection parser sees all rows.
     report, flips, red, green = build_report(results, len(symbols), n_low, failed)
-    print(report)
+    keep = SHOW_PER_GROUP
+    try:
+        globals()["SHOW_PER_GROUP"] = 10 ** 6
+        full_log_report, _, _, _ = build_report(results, len(symbols), n_low, failed)
+    finally:
+        globals()["SHOW_PER_GROUP"] = keep
+    print(full_log_report)
     push(f"Binance V2 MACD 转色{flips} 红{red} 绿{green}", report)
 
 if __name__ == "__main__":
