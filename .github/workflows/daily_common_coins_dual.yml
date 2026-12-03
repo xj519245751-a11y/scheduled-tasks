@@ -1,0 +1,29 @@
+name: Dual Exchange V2 V4 Common Coins
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '55 15 * * *'
+permissions:
+  actions: read
+  contents: read
+jobs:
+  dual-common-coins:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout isolated adapter branch
+        uses: actions/checkout@v4
+        with:
+          ref: feature/binance-usdm-adapter
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install dependencies
+        run: python -m pip install --upgrade requests
+      - name: Build dual-exchange V2+V4 intersection report
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          V4_READ_TOKEN: ${{ secrets.V4_READ_TOKEN }}
+          SERVERCHAN_KEY_2: ${{ secrets.SERVERCHAN_KEY_2 }}
+        run: python daily_common_coins_dual.py
