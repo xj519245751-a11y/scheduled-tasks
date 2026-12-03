@@ -73,6 +73,34 @@ class DualReportTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "without a recognizable symbol"):
             dual.build_v4_symbol_map([{"direction": "偏多", "score": 85}])
 
+    def test_v4_symbol_map_rejects_invalid_direction(self):
+        with self.assertRaisesRegex(RuntimeError, "invalid direction"):
+            dual.build_v4_symbol_map([
+                {"symbol": "BTC/USDT:USDT", "direction": "未知", "score": 85}
+            ])
+
+    def test_v4_symbol_map_rejects_non_numeric_score(self):
+        with self.assertRaisesRegex(RuntimeError, "non-numeric score"):
+            dual.build_v4_symbol_map([
+                {"symbol": "BTC/USDT:USDT", "direction": "偏多", "score": "high"}
+            ])
+
+    def test_v4_symbol_map_rejects_non_finite_score(self):
+        for score in (float("nan"), float("inf"), float("-inf")):
+            with self.subTest(score=score):
+                with self.assertRaisesRegex(RuntimeError, "outside the valid 0-100 range"):
+                    dual.build_v4_symbol_map([
+                        {"symbol": "BTC/USDT:USDT", "direction": "偏多", "score": score}
+                    ])
+
+    def test_v4_symbol_map_rejects_score_outside_scanner_range(self):
+        for score in (-1, 100.1):
+            with self.subTest(score=score):
+                with self.assertRaisesRegex(RuntimeError, "outside the valid 0-100 range"):
+                    dual.build_v4_symbol_map([
+                        {"symbol": "BTC/USDT:USDT", "direction": "偏多", "score": score}
+                    ])
+
     def test_symbol_normalization_across_okx_and_binance_v4_formats(self):
         self.assertEqual(dual.base_symbol("BTC-USDT-SWAP"), "BTC")
         self.assertEqual(dual.base_symbol("BTC/USDT:USDT"), "BTC")
