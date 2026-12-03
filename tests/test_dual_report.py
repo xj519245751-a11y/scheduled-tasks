@@ -55,6 +55,32 @@ class DualReportTests(unittest.TestCase):
         self.assertEqual(args[0], f"{dual.API}/repos/{dual.V4_REPO}/actions/runs")
         self.assertTrue(kwargs["private_v4"])
 
+    def test_valid_zero_signal_report_is_not_confused_with_missing_log(self):
+        self.assertTrue(dual.is_valid_v2_report(
+            "共扫描 320 个合约｜连续同色", "OKX"
+        ))
+        self.assertTrue(dual.is_valid_v2_report(
+            "平台：Binance USDⓈ-M USDT永续｜扫描合约 300", "Binance USDⓈ-M"
+        ))
+        self.assertFalse(dual.is_valid_v2_report(
+            "Process completed with exit code 0", "OKX"
+        ))
+        self.assertFalse(dual.is_valid_v2_report(
+            "Process completed with exit code 0", "Binance USDⓈ-M"
+        ))
+
+    def test_okx_real_report_line_formats_parse(self):
+        flip = "- **BTC-USDT-SWAP** 绿18根后转红（转多，已2根）｜转色后+1.2%"
+        streak = "- **ETH-USDT-SWAP** 红17根｜期间+2.0%｜柱子放大"
+        parsed = dual.parse_v2_log(
+            "共扫描 300 个合约\\n" + flip + "\\n## 🔴红柱\\n" + streak,
+            "OKX", "https://example.invalid/okx-run"
+        )
+        self.assertIn("BTC-USDT-SWAP", parsed)
+        self.assertIn("ETH-USDT-SWAP", parsed)
+        self.assertIn("转为红柱（转多）", parsed["BTC-USDT-SWAP"]["details"])
+        self.assertIn("连续17根红柱", parsed["ETH-USDT-SWAP"]["details"])
+
     def test_v4_artifact_extracts_report_json(self):
         buffer = io.BytesIO()
         with zipfile.ZipFile(buffer, "w") as archive:
