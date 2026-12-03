@@ -1,5 +1,7 @@
 import importlib.util
 import unittest
+from datetime import datetime, timezone
+from unittest.mock import patch
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -32,6 +34,23 @@ class DualReportTests(unittest.TestCase):
         self.assertNotIn("币种：ETH", report)
         self.assertNotIn("币种：SOL", report)
         self.assertIn("评分 88", report)
+
+    @patch.object(dual, "api_json")
+    def test_private_v4_runs_use_repository_endpoint_and_exact_workflow_path(self, api_mock):
+        api_mock.return_value = {"workflow_runs": [
+            {"id": 1, "path": ".github/workflows/binance_v4_scan.yml"},
+            {"id": 2, "path": ".github/workflows/market_scan_v4.yml"},
+            {"id": 3, "path": ".github/workflows/other.yml"},
+        ]}
+        start = datetime(2026, 12, 3, tzinfo=timezone.utc)
+        end = datetime(2026, 12, 4, tzinfo=timezone.utc)
+        runs = dual.list_runs(
+            dual.V4_REPO, "binance_v4_scan.yml", start, end, private_v4=True
+        )
+        self.assertEqual([item["id"] for item in runs], [1])
+        args, kwargs = api_mock.call_args
+        self.assertEqual(args[0], f"{dual.API}/repos/{dual.V4_REPO}/actions/runs")
+        self.assertTrue(kwargs["private_v4"])
 
     def test_v4_formal_and_watch_lists_are_separated(self):
         v2 = {}
