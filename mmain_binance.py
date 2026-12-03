@@ -138,8 +138,7 @@ def build_report(results, total, n_low, failed):
 def push(title, body):
     key = os.environ.get("SERVERCHAN_KEY_2", "").strip()
     if not key:
-        print("SERVERCHAN_KEY_2 未设置，未发送微信推送。")
-        return False
+        raise RuntimeError("缺少 SERVERCHAN_KEY_2；为避免静默漏推，本轮判定失败。")
     m = re.match(r"sctp(\d+)t", key)
     url = f"https://{m.group(1)}.push.ft07.com/send/{key}.send" if m else f"https://sctapi.ftqq.com/{key}.send"
     response = session.post(url, json={"title": title[:30], "desp": body[:30000]}, timeout=25)
@@ -155,6 +154,7 @@ def main():
     symbols = get_symbols()
     tickers = get_tickers()
     candidates = []
+    n_low = 0
     for symbol in symbols:
         ticker = tickers.get(symbol)
         if not ticker:
@@ -165,6 +165,8 @@ def main():
             turnover = 0
         if turnover >= MIN_VOL_24H:
             candidates.append((turnover, symbol))
+        else:
+            n_low += 1
     candidates.sort(reverse=True)
     print(f"合约总数：{len(symbols)}；24h成交额达标：{len(candidates)}")
     results, failed = [], 0
@@ -185,7 +187,7 @@ def main():
         time.sleep(SLEEP)
     if candidates and failed > len(candidates) * 0.3:
         raise RuntimeError(f"Binance数据失败比例过高：{failed}/{len(candidates)}，本轮不推送")
-    report, flips, red, green = build_report(results, len(symbols), 0, failed)
+    report, flips, red, green = build_report(results, len(symbols), n_low, failed)
     print(report)
     push(f"Binance V2 MACD 转色{flips} 红{red} 绿{green}", report)
 
