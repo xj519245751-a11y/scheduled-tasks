@@ -67,9 +67,10 @@ def parse_v2_log(text, platform, run_url):
 
 def get_v2_signals(workflow, platform, start, end):
     runs = list_runs(V2_REPO, workflow, start, end)
-    found, log_count = {}, 0
+    found, log_count, successful_runs = {}, 0, 0
     for run in runs:
         if run.get("status") != "completed" or run.get("conclusion") != "success": continue
+        successful_runs += 1
         jobs = api_json(run["jobs_url"]).get("jobs", [])
         for job in jobs:
             if job.get("conclusion") != "success": continue
@@ -88,7 +89,7 @@ def get_v2_signals(workflow, platform, start, end):
                         if detail not in target["details"]: target["details"].append(detail)
                     for url in item["runs"]:
                         if url not in target["runs"]: target["runs"].append(url)
-    return found, len(runs), log_count
+    return found, successful_runs, log_count
 
 def latest_v4_report(workflow, artifact_name, start, end):
     runs = list_runs(V4_REPO, workflow, start, end, private_v4=True)
@@ -168,6 +169,8 @@ def main():
     ]
     for platform,v2wf,v4wf,artifact in specs:
         v2,nruns,nlogs = get_v2_signals(v2wf,platform,start,end)
+        if nruns == 0 or nlogs == 0:
+            raise RuntimeError(f"{platform} V2当天没有成功运行或没有可读取日志；拒绝将数据缺失当作零信号。")
         v4,run = latest_v4_report(v4wf,artifact,start,end)
         v2_lines,v4_lines,joint_lines,count = render_exchange(platform,v2,nruns,nlogs,v4,run)
         sections["v2"].extend(v2_lines + [""])
