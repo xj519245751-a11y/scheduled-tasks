@@ -100,6 +100,23 @@ def get_v2_signals(workflow, platform, start, end):
                         if url not in target["runs"]: target["runs"].append(url)
     return found, successful_runs, log_count
 
+def parse_v4_artifact_archive(archive_bytes):
+    """Extract the scanner JSON report from an Actions artifact ZIP."""
+    with zipfile.ZipFile(io.BytesIO(archive_bytes)) as archive:
+        files = sorted(
+            name for name in archive.namelist()
+            if name.startswith("reports/") and name.endswith(".json")
+        )
+        if not files:
+            raise RuntimeError("V4 artifact ZIP contains no reports/*.json file.")
+        payload = json.loads(archive.read(files[-1]).decode("utf-8-sig"))
+    if isinstance(payload, list):
+        return payload
+    if isinstance(payload, dict) and isinstance(payload.get("results"), list):
+        return payload["results"]
+    raise RuntimeError("V4 JSON report has an unsupported schema; expected a list or {results: [...]}.")
+
+
 def latest_v4_report(workflow, artifact_name, start, end):
     runs = list_runs(V4_REPO, workflow, start, end, private_v4=True)
     runs = sorted([r for r in runs if r.get("status")=="completed" and r.get("conclusion")=="success"],
@@ -110,12 +127,11 @@ def latest_v4_report(workflow, artifact_name, start, end):
         if not artifact: continue
         response = V4.get(artifact["archive_download_url"],timeout=90)
         response.raise_for_status()
-        try: archive = zipfile.ZipFile(io.BytesIO(response.content))
-        except zipfile.BadZipFile: continue
-        files = sorted(n for n in archive.namelist() if n.startswith("reports/") and n.endswith(".json"))
-        if not files: continue
-        payload = json.loads(archive.read(files[-1]).decode("utf-8-sig"))
-        rows = payload if isinstance(payload,list) else payload.get("results",[])
+        try:
+            rows = parse_v4_artifact_archive(response.content)
+        except (zipfile.BadZipFile, json.JSONDecodeError, RuntimeError) as exc:
+            print(f"Warning: skip invalid V4 artifact {artifact_name} from run {run.get('id')}: {exc}")
+            continue
         return rows, run
     raise RuntimeError(f"当天没有找到 {artifact_name} 成功扫描报告。")
 
