@@ -220,7 +220,7 @@ def prepare_push_body(body, max_chars=MAX_PUSH_BODY_CHARS):
     """Keep the WeChat payload bounded and make any omission explicit."""
     if len(body) <= max_chars:
         return body
-    marker = "\\n\\n【推送内容过长，已截断；完整报告请查看本次 GitHub Actions 日志】"
+    marker = "\n\n【推送内容过长，已截断；完整报告请查看本次 GitHub Actions 日志】"
     keep = max_chars - len(marker)
     if keep <= 0:
         raise ValueError("Push body limit is too small.")
