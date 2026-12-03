@@ -1,0 +1,53 @@
+import importlib.util
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location("dual_report", ROOT / "daily_common_coins_dual.py")
+dual = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(dual)
+
+
+class DualReportTests(unittest.TestCase):
+    def test_joint_intersection_only_contains_shared_symbols(self):
+        v2 = {
+            "BTC": {"symbol": "BTC", "details": ["转红/转多"], "runs": []},
+            "ETH": {"symbol": "ETH", "details": ["连续17根红柱"], "runs": []},
+            "DOGE": {"symbol": "DOGE", "details": ["转绿/转空"], "runs": []},
+        }
+        v4_rows = [
+            {"symbol": "BTC/USDT:USDT", "direction": "偏多", "score": 88,
+             "trend_1h": "多头", "trend_4h": "多头", "volume_ratio": 1.4,
+             "rsi_1h": 56, "reasons": "趋势确认", "risk_notes": "人工复核"},
+            {"symbol": "SOL/USDT:USDT", "direction": "偏空", "score": 84,
+             "trend_1h": "空头", "trend_4h": "空头", "volume_ratio": 1.1,
+             "rsi_1h": 43, "reasons": "趋势确认", "risk_notes": "人工复核"},
+        ]
+        v2_lines, v4_lines, joint_lines, count = dual.render_exchange(
+            "Binance USDⓈ-M", v2, 2, 2, v4_rows, {"created_at": "2026-12-03T00:00:00Z"}
+        )
+        report = "\n".join(joint_lines)
+        self.assertEqual(count, 1)
+        self.assertIn("币种：BTC", report)
+        self.assertNotIn("币种：ETH", report)
+        self.assertNotIn("币种：SOL", report)
+        self.assertIn("评分 88", report)
+
+    def test_v4_formal_and_watch_lists_are_separated(self):
+        v2 = {}
+        rows = [
+            {"symbol": "BTC/USDT:USDT", "direction": "偏多", "score": 80},
+            {"symbol": "ETH/USDT:USDT", "direction": "观望", "score": 75},
+        ]
+        _, v4_lines, _, count = dual.render_exchange(
+            "Binance USDⓈ-M", v2, 1, 1, rows, {"created_at": "2026-12-03T00:00:00Z"}
+        )
+        report = "\n".join(v4_lines)
+        self.assertEqual(count, 0)
+        self.assertIn("正式候选：1；观察名单：1", report)
+        self.assertIn("BTC/USDT:USDT", report)
+        self.assertIn("观察：ETH/USDT:USDT", report)
+
+
+if __name__ == "__main__":
+    unittest.main()
