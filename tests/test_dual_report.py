@@ -144,6 +144,29 @@ class DualReportTests(unittest.TestCase):
         self.assertIn("BTC/USDT:USDT", report)
         self.assertIn("观察：ETH/USDT:USDT", report)
 
+    def test_joint_intersection_excludes_unqualified_v4_scan_rows(self):
+        v2 = {
+            "BTC": {"symbol": "BTC", "details": ["转红/转多"], "runs": []},
+            "ETH": {"symbol": "ETH", "details": ["连续17根红柱"], "runs": []},
+            "DOGE": {"symbol": "DOGE", "details": ["转绿/转空"], "runs": []},
+        }
+        rows = [
+            {"symbol": "BTC/USDT:USDT", "direction": "偏多", "score": 85},
+            {"symbol": "ETH/USDT:USDT", "direction": "观望", "score": 75},
+            {"symbol": "DOGE/USDT:USDT", "direction": "观望", "score": 69},
+            {"symbol": "SOL/USDT:USDT", "direction": "偏空", "score": 88},
+        ]
+        _, _, joint, count = dual.render_exchange(
+            "Binance USDⓈ-M", v2, 1, 1, rows, {"created_at": "2026-12-03T00:00:00Z"}
+        )
+        report = "\\n".join(joint)
+        self.assertEqual(count, 2)
+        self.assertIn("币种：BTC", report)
+        self.assertIn("币种：ETH", report)
+        self.assertIn("V4分类：观察名单", report)
+        self.assertNotIn("币种：DOGE", report)
+        self.assertNotIn("币种：SOL", report)
+
 
 if __name__ == "__main__":
     unittest.main()
