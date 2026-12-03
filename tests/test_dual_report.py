@@ -55,6 +55,17 @@ class DualReportTests(unittest.TestCase):
         self.assertEqual(args[0], f"{dual.API}/repos/{dual.V4_REPO}/actions/runs")
         self.assertTrue(kwargs["private_v4"])
 
+    def test_v4_symbol_map_rejects_duplicate_normalized_symbols(self):
+        with self.assertRaisesRegex(RuntimeError, "duplicate normalized symbol BTC"):
+            dual.build_v4_symbol_map([
+                {"symbol": "BTC/USDT:USDT"},
+                {"symbol": "BTC-USDT-SWAP"},
+            ])
+
+    def test_v4_symbol_map_rejects_missing_symbol(self):
+        with self.assertRaisesRegex(RuntimeError, "without a recognizable symbol"):
+            dual.build_v4_symbol_map([{"direction": "偏多", "score": 85}])
+
     def test_symbol_normalization_across_okx_and_binance_v4_formats(self):
         self.assertEqual(dual.base_symbol("BTC-USDT-SWAP"), "BTC")
         self.assertEqual(dual.base_symbol("BTC/USDT:USDT"), "BTC")
