@@ -33,6 +33,27 @@ class ScannerTests(unittest.TestCase):
     def test_v2_turnover_threshold_constant(self):
         self.assertEqual(v2.MIN_VOL_24H, 1_000_000)
 
+    def test_actions_log_report_is_not_limited_like_wechat_push(self):
+        original_limit = v2.SHOW_PER_GROUP
+        v2.SHOW_PER_GROUP = 1
+        try:
+            rows = []
+            for symbol in ("BTCUSDT", "ETHUSDT"):
+                rows.append({
+                    "symbol": symbol, "kind": "flip", "sign": 1,
+                    "prev_count": 16, "count": 1, "change": 0.01,
+                    "vol_3d": 100.0, "vol_24h": 10.0, "vol_2d": 20.0,
+                    "ratio": 1.0
+                })
+            push_report, *_ = v2.build_report(rows, 2, 0, 0)
+            log_report = v2.build_full_log_report(rows, 2, 0, 0)
+            self.assertIn("BTC", push_report)
+            self.assertNotIn("ETH", push_report)
+            self.assertIn("BTC", log_report)
+            self.assertIn("ETH", log_report)
+        finally:
+            v2.SHOW_PER_GROUP = original_limit
+
     def test_v2_report_shows_filtered_low_turnover_count(self):
         report, *_ = v2.build_report([], total=120, n_low=37, failed=2)
         self.assertIn("24h成交额不足过滤 37", report)
