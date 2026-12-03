@@ -160,9 +160,25 @@ def base_symbol(value):
     if value.endswith("USDT"): value = value[:-4]
     return value
 
+def build_v4_symbol_map(v4_rows):
+    """Normalize V4 symbols and reject collisions instead of silently overwriting."""
+    v4map = {}
+    for row in v4_rows:
+        symbol = base_symbol(row.get("symbol") or row.get("base"))
+        if not symbol:
+            raise RuntimeError("V4 report contains a row without a recognizable symbol.")
+        if symbol in v4map:
+            previous = v4map[symbol].get("symbol") or v4map[symbol].get("base")
+            current = row.get("symbol") or row.get("base")
+            raise RuntimeError(
+                f"V4 report has duplicate normalized symbol {symbol}: {previous} / {current}"
+            )
+        v4map[symbol] = row
+    return v4map
+
+
 def render_exchange(platform, v2, v2_runs, v2_logs, v4_rows, v4_run):
-    v4map = {base_symbol(x.get("symbol") or x.get("base")):x for x in v4_rows
-             if base_symbol(x.get("symbol") or x.get("base"))}
+    v4map = build_v4_symbol_map(v4_rows)
     common = [(v2[s],v4map[s]) for s in sorted(v2) if s in v4map]
     v2_lines = [f"【{platform}】V2独立筛选",f"成功运行：{v2_runs}次；读取日志：{v2_logs}份；有效币种：{len(v2)}"]
     if v2:
