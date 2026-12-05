@@ -1,0 +1,39 @@
+name: Five-system weekly historical backtest (research only)
+
+on:
+  push:
+    branches:
+      - research/five-system-weekly-backtest-2026-11-28
+    paths:
+      - research/five_system_weekly_backtest.py
+      - .github/workflows/five_system_weekly_backtest.yml
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  backtest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: research/five-system-weekly-backtest-2026-11-28
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m pip install requests
+      - name: Run isolated five-system weekly validation
+        env:
+          GH_READ_TOKEN: \${{ secrets.GITHUB_TOKEN }}
+        run: python research/five_system_weekly_backtest.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: five-system-weekly-backtest
+          path: |
+            five_system_weekly_backtest.json
+            five_system_weekly_backtest_signals.csv
+            five_system_cross_audit.csv
+          if-no-files-found: error
+          retention-days: 14
