@@ -110,9 +110,11 @@ def price_outcomes(e):
         out[f"ret_{h}h_pct"]=round((w[-1]["close"]/entry-1)*100*d,4)
     return out
 
-def from_ledger(system, path, ref, is_v5=False):
+def from_ledger(system, path, is_v5=False):
     out=[]
-    for x in jsonl("okx-quant-v4",path,ref):
+    with open(path,encoding="utf-8") as f:
+        ledger_rows=[json.loads(line) for line in f if line.strip()]
+    for x in ledger_rows:
         ts=x.get("signal_time") or x.get("created_at")
         if not iso_in_window(ts): continue
         raw=x.get("direction","")
@@ -150,8 +152,8 @@ def main():
     events=[]
     events += scan_events(".github/workflows/scheduled.yml","BASE")
     events += scan_events(".github/workflows/scan2.yml","V2")
-    events += from_ledger("V4","data/validation/signal_ledger.jsonl","main",False)
-    events += from_ledger("V5","v5/data/v5_signal_ledger.jsonl","feature/v5-macd-divergence-radar",True)
+    events += from_ledger("V4","research/data/v4_signal_ledger.jsonl",False)
+    events += from_ledger("V5","research/data/v5_signal_ledger.jsonl",True)
     # Cross-filter is a daily intersection system, not a market-wide independent signal generator.
     cross=cross_audit()
     for e in events:
