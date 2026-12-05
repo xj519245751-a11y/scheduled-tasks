@@ -16,6 +16,7 @@ BASE_URL = "https://www.okx.com"
 BAR = "4H"                # 4小时线
 LIMIT = 100               # 单次请求K线数量
 MIN_CONSECUTIVE = 16      # 至少连续同色柱数量
+MIN_VOL_24H = 2_000_000   # 最近24小时成交额下限（USDT），低于它的不推送
 INST_TYPE = "SWAP"        # 合约类型
 # =======================================
 
@@ -113,7 +114,8 @@ def main():
         send_wechat_notification("❌ 脚本运行失败", error_msg)
         return
         
-    print(f"共找到 {len(instruments)} 个 USDT 永续合约，开始筛选...\n")
+    print(f"共找到 {len(instruments)} 个 USDT 永续合约，开始筛选...\\n")
+    print(f"成交额门槛：最近24小时 ≥ {MIN_VOL_24H:,.0f} USDT")
 
     results = []
     total = len(instruments)
@@ -126,6 +128,16 @@ def main():
             print("数据不足或请求失败，跳过")
             continue
 
+        # 只统计已收盘的4小时K线，最近6根合计作为24小时USDT成交额
+        closed_df = df[df["confirm"].astype(str) == "1"]
+        if len(closed_df) < 6:
+            print("已收盘K线不足6根，跳过")
+            continue
+        vol_24h = pd.to_numeric(closed_df["volCcyQuote"], errors="coerce").tail(6).sum()
+        if pd.isna(vol_24h) or vol_24h < MIN_VOL_24H:
+            print(f"24小时成交额 {vol_24h:,.0f} USDT，低于门槛，过滤")
+            continue
+
         hist = calculate_macd(df)
         if hist is None:
             print("MACD计算失败，跳过")
@@ -133,20 +145,21 @@ def main():
 
         count, color = count_consecutive_same_sign(hist)
         if count >= MIN_CONSECUTIVE:
-            print(f"✅ 发现！{color} 连续 {count} 根")
+            print(f"✅ 发现！{color} 连续 {count} 根｜24小时成交额 {vol_24h:,.0f} USDT")
             results.append({
                 "合约": inst_id,
                 "颜色": color,
                 "连续根数": count,
-                "最新MACD柱值": round(hist.iloc[-1], 6)
+                "最新MACD柱值": round(hist.iloc[-1], 6),
+                "24小时成交额(USDT)": round(float(vol_24h), 2)
             })
         else:
-            print(f"连续 {count} 根（未达标）")
+            print(f"连续 {count} 根（未达标）｜24小时成交额 {vol_24h:,.0f} USDT")
 
         time.sleep(0.2)  
 
-    print("\n" + "=" * 60)
-    print(f"筛选结果（{BAR} 周期，连续同色 ≥ {MIN_CONSECUTIVE} 根）：")
+    print("\\n" + "=" * 60)
+    print(f"筛选结果（{BAR} 周期，连续同色 ≥ {MIN_CONSECUTIVE} 根，24小时成交额 ≥ {MIN_VOL_24H:,.0f} USDT）：")
     print("=" * 60)
     
     # ======= 组织微信推送的内容 =======
@@ -156,11 +169,11 @@ def main():
         
         # 把表格转换成 Markdown 格式发给微信
         markdown_table = df_res.to_markdown(index=False)
-        push_content = f"### 🎯 发现符合条件的合约\n\n{markdown_table}\n\n*周期：{BAR} | 阈值：≥{MIN_CONSECUTIVE}根*"
+        push_content = f"### 🎯 发现符合条件的合约\\n\\n{markdown_table}\\n\\n*周期：{BAR} | 连续同色：≥{MIN_CONSECUTIVE}根 | 最近24小时成交额：≥{MIN_VOL_24H:,.0f} USDT*"
         send_wechat_notification("📈 OKX MACD 扫描结果", push_content)
     else:
         print("没有符合条件的合约。")
-        send_wechat_notification("OKX MACD 扫描完毕", f"本次没有发现连续同色 ≥ {MIN_CONSECUTIVE} 根的合约。")
+        send_wechat_notification("OKX MACD 扫描完毕", f"本次没有发现连续同色 ≥ {MIN_CONSECUTIVE} 根且最近24小时成交额 ≥ {MIN_VOL_24H:,.0f} USDT 的合约。")
 
 if __name__ == "__main__":
     main()
