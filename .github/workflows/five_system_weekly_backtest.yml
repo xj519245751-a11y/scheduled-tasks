@@ -37,3 +37,5 @@ jobs:
             five_system_cross_audit.csv
           if-no-files-found: error
           retention-days: 14
+
+# Research-only rerun after adding local ledger snapshots.
