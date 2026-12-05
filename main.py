@@ -114,7 +114,7 @@ def main():
         send_wechat_notification("❌ 脚本运行失败", error_msg)
         return
         
-    print(f"共找到 {len(instruments)} 个 USDT 永续合约，开始筛选...\\n")
+    print(f"共找到 {len(instruments)} 个 USDT 永续合约，开始筛选...\n")
     print(f"成交额门槛：最近24小时 ≥ {MIN_VOL_24H:,.0f} USDT")
 
     results = []
@@ -158,7 +158,7 @@ def main():
 
         time.sleep(0.2)  
 
-    print("\\n" + "=" * 60)
+    print("\n" + "=" * 60)
     print(f"筛选结果（{BAR} 周期，连续同色 ≥ {MIN_CONSECUTIVE} 根，24小时成交额 ≥ {MIN_VOL_24H:,.0f} USDT）：")
     print("=" * 60)
     
@@ -169,7 +169,7 @@ def main():
         
         # 把表格转换成 Markdown 格式发给微信
         markdown_table = df_res.to_markdown(index=False)
-        push_content = f"### 🎯 发现符合条件的合约\\n\\n{markdown_table}\\n\\n*周期：{BAR} | 连续同色：≥{MIN_CONSECUTIVE}根 | 最近24小时成交额：≥{MIN_VOL_24H:,.0f} USDT*"
+        push_content = f"### 🎯 发现符合条件的合约\n\n{markdown_table}\n\n*周期：{BAR} | 连续同色：≥{MIN_CONSECUTIVE}根 | 最近24小时成交额：≥{MIN_VOL_24H:,.0f} USDT*"
         send_wechat_notification("📈 OKX MACD 扫描结果", push_content)
     else:
         print("没有符合条件的合约。")
