@@ -1,0 +1,8 @@
+{
+  "bar": "15m",
+  "min_quote_volume": 0,
+  "signal": "all",
+  "symbols": [
+    "HOME-USDT-SWAP"
+  ]
+}
