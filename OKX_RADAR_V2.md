@@ -51,3 +51,6 @@ signal 支持 all, top, bottom, gold, dead, red, green, red_shrinking, green_shr
 ```json
 {"mode":"model_backtest","bar":"4H","signal":"all","min_quote_volume":1000000,"volume_bar":"15m","hist_count":3,"deep_limit":0,"backtest_days":45,"symbols":["BTC-USDT-SWAP","ETH-USDT-SWAP","BCH-USDT-SWAP","HOME-USDT-SWAP","SOL-USDT-SWAP","ZEC-USDT-SWAP"],"request_id":"unique-per-request"}
 ```
+
+## V3.3 流动性分档严格筛选（实时）
+保留用户指定的100万 USDT完整24h报价额初筛门槛。对当前 mode=multi 增加流动性质量覆盖层，V3.0技术评级、既有历史回测不变。所有候选必须有有效最佳买卖报价、报价时间与查询快照相差不超过120秒；成交额>=1000万价差不超过30bps（0.30%），成交额不足1000万价差不超过15bps（0.15%），低成交额还要求最近96根15m K线至少90根有成交、最大单根15m成交额占24h总额不超过25%。基本流动性失败的A/B降为C，保留原等级和原因供研究。低成交额A类另需15m相对成交额>=1.5、1H>=1.0、已收盘突破的延伸距离<=1倍15m ATR；不满足降B等待确认。价差仅当时最优买卖报价，不代表盘口深度、实际滑点或成交保证；阈值为未回测的保守研究设定，不宣称胜率改善。V3_SUMMARY包含 before_liquidity_groups、liquidity_tiers，V3_RESULT记录liquidity_quality、base_grade及降级理由。历史模式仍为旧规则（不含历史盘口）；V3.3无自动交易或监控改动。

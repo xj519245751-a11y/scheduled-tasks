@@ -253,8 +253,80 @@ def optional_data(symbol, oi_map):
     except Exception as e:
         return {"open_interest":oi,"funding":None,"funding_error":str(e)}
 
+# V3.3 liquidity-sensitive live research overlay; no change to historical V3.0 grades.
+LIVE_RULE="strict-v3.3-liquidity"
+def liquidity_quality(rows,volume,ticker,cutoff,details):
+    low=volume["quote_usdt"]<10000000
+    tier="under_10m" if low else "10m_plus"
+    max_spread=15 if low else 30 # bps; research thresholds, not validated
+    hard=[]; entry=[]
+    spread=None; age=None
+    try:
+        bid=float(ticker.get("bidPx"));ask=float(ticker.get("askPx"))
+        if not (math.isfinite(bid) and math.isfinite(ask) and 0<bid<=ask): raise ValueError("invalid quote")
+        spread=(ask-bid)/((bid+ask)/2)*10000
+        if spread>max_spread:hard.append("spread exceeds tier threshold")
+    except (TypeError,ValueError,ZeroDivisionError):hard.append("best bid/ask missing or invalid")
+    try:
+        age=abs(cutoff-int(ticker["ts"]))/1000
+        if age>120:hard.append("ticker snapshot stale relative to analysis start")
+    except (KeyError,ValueError,TypeError):hard.append("ticker timestamp missing")
+    notional=[float(r[7]) for r in rows[-96:]]
+    active=sum(x>0 for x in notional)
+    total=sum(notional)
+    concentration=max(notional)/total if total>0 and len(notional)==96 else None
+    if low:
+        if len(notional)!=96 or active<90:hard.append("fewer than 90 active 15m candles in 24h")
+        if concentration is None or concentration>0.25:hard.append("24h turnover unusually concentrated or missing")
+        d=details.get("15m",{});h=details.get("1H",{})
+        ratio=d.get("quote_volume_ratio_to_prior20_median")
+        hr=h.get("quote_volume_ratio_to_prior20_median")
+        if ratio is None or ratio<1.5:entry.append("low-liquidity 15m confirmation volume below 1.5x")
+        if hr is None or hr<1.0:entry.append("low-liquidity 1H confirmation volume below 1.0x")
+    return {"rule":LIVE_RULE,"tier":tier,"quote_spread_bps":spread,"maximum_spread_bps":max_spread,
+            "ticker_age_seconds":age,"active_15m_candles":active,"largest_15m_turnover_share":concentration,
+            "liquidity_pass":not hard,"liquidity_reasons":hard,"low_tier_entry_reasons":entry,
+            "limitations":"best bid/ask is a snapshot, not market depth or guaranteed fill; rules uncalibrated"}
+
+def liquidity_grade(base,quality,details,direction):
+    reasons=list(base["reasons"])
+    if base["grade"]=="C":return {**base,"base_grade":"C"}
+    if not quality["liquidity_pass"]:
+        return {**base,"base_grade":base["grade"],"grade":"C","reasons":reasons+quality["liquidity_reasons"]}
+    if base["grade"]=="A" and quality["tier"]=="under_10m":
+        extra=list(quality["low_tier_entry_reasons"])
+        d=details.get("15m",{});level=d.get("resistance_20" if direction=="up" else "support_20")
+        atr=d.get("atr14");close=d.get("close")
+        if not atr or not level or close is None or abs(close-level)>atr:extra.append("low-liquidity breakout extension exceeds 1 ATR or unknown")
+        if extra:return {**base,"base_grade":"A","grade":"B","reasons":reasons+extra}
+    return {**base,"base_grade":base["grade"]}
+
+def liquidity_selftest():
+    rows=[[str(i*900000),"100","101","99","100","1","1","20000","1"] for i in range(96)]
+    cutoff=1000000; t={"bidPx":"100","askPx":"100.10","ts":str(cutoff)}
+    details={"15m":{"quote_volume_ratio_to_prior20_median":1.6,"close":101,"atr14":2,"resistance_20":100},"1H":{"quote_volume_ratio_to_prior20_median":1.1}}
+    vol={"quote_usdt":1920000}; quality=liquidity_quality(rows,vol,t,cutoff,details)
+    assert quality["tier"]=="under_10m" and quality["liquidity_pass"]
+    assert liquidity_grade({"grade":"A","reasons":[]},quality,details,"up")["grade"]=="A"
+    wide=liquidity_quality(rows,vol,{**t,"askPx":"100.5"},cutoff,details)
+    assert not wide["liquidity_pass"] and liquidity_grade({"grade":"B","reasons":[]},wide,details,"up")["grade"]=="C"
+    assert not liquidity_quality(rows,vol,{**t,"bidPx":""},cutoff,details)["liquidity_pass"]
+    stale=liquidity_quality(rows,vol,{**t,"ts":"0"},cutoff,details)
+    assert not stale["liquidity_pass"]
+    spike=[r[:] for r in rows];spike[0][7]="10000000"
+    assert not liquidity_quality(spike,vol,t,cutoff,details)["liquidity_pass"]
+    weak={**details,"15m":{**details["15m"],"quote_volume_ratio_to_prior20_median":1.3}}
+    assert liquidity_grade({"grade":"A","reasons":[]},liquidity_quality(rows,vol,t,cutoff,weak),weak,"up")["grade"]=="B"
+    extended={**details,"15m":{**details["15m"],"close":102.5}}
+    assert liquidity_grade({"grade":"A","reasons":[]},liquidity_quality(rows,vol,t,cutoff,extended),extended,"up")["grade"]=="B"
+    high=liquidity_quality(rows,{"quote_usdt":10000000},{**t,"askPx":"100.2"},cutoff,details)
+    assert high["tier"]=="10m_plus" and high["liquidity_pass"]
+    assert liquidity_grade({"grade":"C","reasons":[]},quality,details,"up")["grade"]=="C"
+    print("LIQUIDITY_SELFTEST PASS 10 assertions",flush=True)
+
+
 def run_v3(cfg):
-    v3_selftest()
+    v3_selftest();liquidity_selftest()
     cutoff=int(time.time()*1000)
     instruments=api("public/instruments",instType="SWAP")
     live={i["instId"]:i for i in instruments if i.get("settleCcy")=="USDT" and i.get("state")=="live" and i["instId"].endswith("-USDT-SWAP")}
@@ -304,10 +376,11 @@ def run_v3(cfg):
             except Exception as e: detail_errors[b]=str(e)
             time.sleep(.15)
         t=tickers[s]
-        groups={h+"_"+d:v3_grade(details,h,d) for h in V3_GROUPS for d in ("up","down")}
+        quality=liquidity_quality(rows,v,t,cutoff,details)
+        groups={h+"_"+d:liquidity_grade(v3_grade(details,h,d),quality,details,d) for h in V3_GROUPS for d in ("up","down")}
         optional=optional_data(s,oi_map)
         return s,{"instId":s,"last":t["last"],"ticker_utc":utc(t["ts"]),"volume24":v,
-                  "multi_timeframe":details,"detail_errors":detail_errors,"groups":groups,
+                  "multi_timeframe":details,"detail_errors":detail_errors,"groups":groups,"liquidity_quality":quality,
                   "derivatives_context":optional},None
     records=[]
     for s,a,e in batches(stage2,eligible):
@@ -319,14 +392,16 @@ def run_v3(cfg):
     counts={g:{k:len(v) for k,v in x.items()} for g,x in groups.items()}
     full=sum(len(a["multi_timeframe"])==4 for a in records)
     warmed=sum(len(a["multi_timeframe"])==4 and all(b["count"]>=200 for b in a["multi_timeframe"].values()) for a in records)
-    summary={"engine":"V3","rule":V3_RULE,"source":BASE,"config":cfg,"snapshot_utc":utc(cutoff),
+    base_counts={g:{k:sum(a["groups"][g]["base_grade"]==k for a in records) for k in ("A","B","C")} for g in groups}
+    quality_stats={tier:{"count":sum(a["liquidity_quality"]["tier"]==tier for a in records),"pass":sum(a["liquidity_quality"]["tier"]==tier and a["liquidity_quality"]["liquidity_pass"] for a in records),"fail":sum(a["liquidity_quality"]["tier"]==tier and not a["liquidity_quality"]["liquidity_pass"] for a in records)} for tier in ("under_10m","10m_plus")}
+    summary={"engine":"V3.3","rule":LIVE_RULE,"source":BASE,"config":cfg,"snapshot_utc":utc(cutoff),
        "finished_utc":dt.datetime.now(dt.timezone.utc).isoformat(),"live_contracts":len(live),"ticker_count":len(tickers),
        "target_count":len(targets),"crypto_count":len(crypto),"excluded_non_crypto":len(excluded),"unknown_category":len(unknown),
        "volume_eligible":len(eligible),"volume_below":below,"volume_missing":sum(e["phase"]=="volume" for e in errors),
        "four_period_complete":full,"four_period_warmed":warmed,"detail_missing":len(records)-full,
        "funding_available":sum(a["derivatives_context"]["funding"] is not None for a in records),
        "open_interest_available":sum(a["derivatives_context"]["open_interest"] is not None for a in records),
-       "open_interest_error":oi_error,"groups":counts,"classification_limit":"A/B/C are rule grades, not probabilities; derivatives data contextual only; no trading or strategy validation"}
+       "open_interest_error":oi_error,"groups":counts,"before_liquidity_groups":base_counts,"liquidity_tiers":quality_stats,"classification_limit":"A/B/C are rule grades, not probabilities; derivatives data contextual only; no trading or strategy validation"}
     report={**summary,"records":records,"groups_symbols":groups,"errors":errors,"excluded":excluded,"unknown":unknown}
     Path("radar-result.json").write_text(json.dumps(report,ensure_ascii=False,indent=2,allow_nan=False))
     print("V3_SUMMARY",json.dumps(summary),flush=True)
