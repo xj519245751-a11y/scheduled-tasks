@@ -1,9 +1,9 @@
+# Binance V2 automatic schedule disabled on 2026-12-21 by user request.
+# Manual dispatch retained for reversible testing; OKX V2 is unchanged.
 name: Binance MACD 扫描 V2
 
 on:
   workflow_dispatch:
-  schedule:
-    - cron: '0 0,7 * * *'
 
 jobs:
   scan:
