@@ -1,5 +1,5 @@
 {
-  "mode": "liquidity_backtest",
+  "mode": "model_backtest",
   "bar": "4H",
   "signal": "all",
   "min_quote_volume": 1000000,
@@ -8,12 +8,12 @@
   "deep_limit": 0,
   "backtest_days": 60,
   "symbols": [
-    "BTC-USDT-SWAP",
-    "ETH-USDT-SWAP",
-    "SOL-USDT-SWAP",
-    "HOME-USDT-SWAP",
-    "ASTER-USDT-SWAP",
-    "DOOD-USDT-SWAP"
+    "BCH-USDT-SWAP",
+    "ZEC-USDT-SWAP",
+    "XRP-USDT-SWAP",
+    "ADA-USDT-SWAP",
+    "LINK-USDT-SWAP",
+    "DOGE-USDT-SWAP"
   ],
-  "request_id": "v34-liquidity-research-1797868970704"
+  "request_id": "three-model-expanded-cohort-1797869503594"
 }
