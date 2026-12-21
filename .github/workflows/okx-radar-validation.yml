@@ -1,0 +1,110 @@
+name: Independent OKX Radar Validation
+on:
+  push:
+    branches: [okx-radar-validation]
+    paths: ['.github/workflows/okx-radar-validation.yml', 'okx-radar-request.json']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  query:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Query public OKX data and calculate signals
+        shell: bash
+        run: |
+          python - <<'PY'
+          import urllib.request, urllib.parse, json, time, datetime, math, os
+          from concurrent.futures import ThreadPoolExecutor
+          from pathlib import Path
+          BASE = 'https://www.okx.com/api/v5/'
+          def api(path, **params):
+              url = BASE + path + '?' + urllib.parse.urlencode(params)
+              for attempt in range(3):
+                  try:
+                      with urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent':'OKX-Radar-Validation/1.0','Accept':'application/json'}), timeout=12) as resp:
+                          obj = json.load(resp)
+                      if obj.get('code') != '0':
+                          raise RuntimeError(str(obj.get('code')) + ': ' + str(obj.get('msg')))
+                      return obj['data']
+                  except Exception:
+                      if attempt == 2: raise
+                      time.sleep(1+attempt)
+          def ema(values, n):
+              out = [values[0]]
+              a = 2/(n+1)
+              for v in values[1:]: out.append(a*v+(1-a)*out[-1])
+              return out
+          def macd(values):
+              d = [a-b for a,b in zip(ema(values,12),ema(values,26))]
+              s = ema(d,9)
+              return d,s,[2*(a-b) for a,b in zip(d,s)]
+          def pivots(xs, high):
+              return [i for i in range(max(2,len(xs)-60),len(xs)-2) if all((xs[i]>xs[j] if high else xs[i]<xs[j]) for j in (i-2,i-1,i+1,i+2))]
+          def divergence(rows,d,high):
+              p = [float(x[2 if high else 3]) for x in rows]
+              ix = pivots(p,high)
+              if len(ix)<2: return False
+              a,b=ix[-2:]
+              return len(p)-1-b<=10 and ((p[b]>p[a] and d[b]<d[a]) if high else (p[b]<p[a] and d[b]>d[a]))
+          def iso(ms):
+              return datetime.datetime.fromtimestamp(int(ms)/1000,datetime.timezone.utc).isoformat()
+          assert all(abs(x)<1e-9 for series in macd([5.0]*100) for x in series)
+          assert pivots([0,1,4,1,0],True)==[2]
+          config={'bar':'4H','min_quote_volume':10000000,'signal':'top','symbols':[]}
+          if Path('okx-radar-request.json').exists(): config.update(json.loads(Path('okx-radar-request.json').read_text()))
+          bar=config['bar']
+          assert bar in ('5m','15m','30m','1H','2H','4H','6H','12H','1D')
+          assert config['signal'] in ('top','bottom','gold','dead','red','green','all')
+          instruments=api('public/instruments',instType='SWAP')
+          live={i['instId'] for i in instruments if i.get('settleCcy')=='USDT' and i.get('state')=='live' and i['instId'].endswith('-USDT-SWAP')}
+          tickers={t['instId']:t for t in api('market/tickers',instType='SWAP') if t['instId'] in live}
+          home=api('market/ticker',instId='HOME-USDT-SWAP')[0]
+          print('HOME_TICKER',json.dumps({'source':BASE+'market/ticker','ticker':home,'timestamp_utc':iso(home['ts'])}),flush=True)
+          print('MARKET_COUNT',json.dumps({'live_contracts':len(live),'ticker_count':len(tickers),'missing':sorted(live-set(tickers))}),flush=True)
+          def calc(symbol):
+              try:
+                  t=tickers[symbol]
+                  rows=sorted([r for r in api('market/candles',instId=symbol,bar=bar,limit=250) if r[8]=='1'], key=lambda r:int(r[0]))
+                  if len(rows)<35: raise ValueError('insufficient confirmed candles')
+                  d,s,h=macd([float(r[4]) for r in rows])
+                  vs=rows if bar=='4H' else sorted([r for r in api('market/candles',instId=symbol,bar='4H',limit=10) if r[8]=='1'],key=lambda r:int(r[0]))
+                  q=vs[-6:]
+                  if len(q)!=6 or any(int(b[0])-int(a[0])!=14400000 for a,b in zip(q,q[1:])): raise ValueError('incomplete volume window')
+                  volume=sum(float(r[7]) for r in q)
+                  out={'instId':symbol,'last':t['last'],'ticker_ts':t['ts'],'ticker_utc':iso(t['ts']),'volume_usdt_closed_24h':volume,'volume_start_utc':iso(q[0][0]),'volume_end_utc':iso(int(q[-1][0])+14400000),'bar':bar,'last_confirmed_bar_utc':iso(rows[-1][0]),'candle_count':len(rows),'dif':d[-1],'dea':s[-1],'macd_histogram_x2':h[-5:],'top':divergence(rows,d,True),'bottom':divergence(rows,d,False),'gold':d[-2]<=s[-2] and d[-1]>s[-1],'dead':d[-2]>=s[-2] and d[-1]<s[-1],'red':h[-1]>0,'green':h[-1]<0}
+                  return out, rows[-5:], None
+              except Exception as e: return None,None,{'instId':symbol,'error':str(e)}
+          targets=sorted(set(config['symbols']) & set(tickers)) if config['symbols'] else sorted(tickers)
+          # Four workers with paced batches; public endpoints only.
+          records=[]; errors=[]; home_rows=None
+          with ThreadPoolExecutor(max_workers=4) as pool:
+              for i in range(0,len(targets),4):
+                  for result,rows,error in pool.map(calc,targets[i:i+4]):
+                      if error: errors.append(error)
+                      else:
+                          records.append(result)
+                          if result['instId']=='HOME-USDT-SWAP': home_rows=rows
+                  time.sleep(.45)
+          hits=sorted([r for r in records if r['volume_usdt_closed_24h']>=float(config['min_quote_volume']) and (config['signal']=='all' or r[config['signal']])], key=lambda r:r['volume_usdt_closed_24h'],reverse=True)
+          report={'source':BASE,'finished_utc':datetime.datetime.now(datetime.timezone.utc).isoformat(),'config':config,'live_contracts':len(live),'ticker_count':len(tickers),'market_symbols':sorted(live),'home_ticker':home,'home_confirmed_candles':home_rows,'home_indicators':next((r for r in records if r['instId']=='HOME-USDT-SWAP'),None),'scanned':len(records),'errors':errors,'hits':hits,'records':records}
+          Path('radar-result.json').write_text(json.dumps(report,ensure_ascii=False,indent=2))
+          print('HOME_INDICATORS',json.dumps(report['home_indicators']),flush=True)
+          print('HOME_CANDLES',json.dumps(home_rows),flush=True)
+          print('SCAN_SUMMARY',json.dumps({'finished_utc':report['finished_utc'],'config':config,'scanned':len(records),'errors':len(errors),'hits':len(hits)}),flush=True)
+          for r in hits: print('MATCH',json.dumps(r),flush=True)
+          for e in errors[:20]: print('ERROR',json.dumps(e),flush=True)
+          if not records or errors: raise SystemExit('Incomplete scan, see errors and artifact.')
+          PY
+      - name: Preserve result
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: okx-radar-result
+          path: radar-result.json
+          if-no-files-found: warn
+          retention-days: 1
