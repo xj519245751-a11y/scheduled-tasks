@@ -1,5 +1,5 @@
 {
-  "mode": "multi_backtest",
+  "mode": "liquidity_backtest",
   "bar": "4H",
   "signal": "all",
   "min_quote_volume": 1000000,
@@ -15,5 +15,5 @@
     "ASTER-USDT-SWAP",
     "DOOD-USDT-SWAP"
   ],
-  "request_id": "v33-baseline-60d-1797868733522"
+  "request_id": "v34-liquidity-research-1797868970704"
 }

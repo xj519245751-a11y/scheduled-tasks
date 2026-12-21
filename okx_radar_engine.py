@@ -531,23 +531,70 @@ def research_selftest():
     print("MODEL_SELFTEST PASS 8 assertions",flush=True)
 
 
-def replay_multi(series,start,split,end,min_volume,models=False):
+# V3.4 research only: replay the candle-verifiable subset of the V3.3 gate.
+# No fabricated ticker, inferred spread, or quote timestamp.
+LIQ_BT_RULE="v3.3-candle-gate-only"
+def historical_candle_gate(rows,volume,details,direction):
+    quality=liquidity_quality(rows,{"quote_usdt":volume},{},0,details)
+    # Missing quotes are explicitly omitted from this *research* subset.
+    # All other live hard and entry requirements are preserved.
+    quote_reasons={"best bid/ask missing or invalid","ticker timestamp missing"}
+    assert quote_reasons.issubset(quality["liquidity_reasons"])
+    hard=[r for r in quality["liquidity_reasons"] if r not in quote_reasons]
+    proxy={**quality,"liquidity_reasons":hard,"liquidity_pass":not hard}
+    result=liquidity_grade({"grade":"A","reasons":[]},proxy,details,direction)
+    return {"pass":result["grade"]=="A","tier":quality["tier"],"reasons":result["reasons"],
+            "quote_status":"UNVERIFIED","full_live_pass":None}
+
+def liq_bt_stats(events):
+    values=[e["directional_return_pct"] for e in events]
+    wins=[v for v in values if v>0];losses=[-v for v in values if v<0]
+    return {**event_stats(events),
+            "mean_positive_directional_pct":statistics.mean(wins) if wins else None,
+            "mean_negative_magnitude_pct":statistics.mean(losses) if losses else None,
+            "directional_payoff_ratio":statistics.mean(wins)/statistics.mean(losses) if wins and losses else None,
+            "worst_observed_adverse_pct":min((e["max_adverse_pct"] for e in events),default=None)}
+
+def liquidity_backtest_selftest():
+    rows=[[str(i*900000),"100","102","99","101","1","1","20000","1"] for i in range(96)]
+    details={"15m":{"quote_volume_ratio_to_prior20_median":1.5,"atr14":1,"close":101,
+                    "resistance_20":100,"support_20":102},"1H":{"quote_volume_ratio_to_prior20_median":1}}
+    gate=historical_candle_gate(rows,1920000,details,"up")
+    assert gate["pass"] and gate["quote_status"]=="UNVERIFIED" and gate["full_live_pass"] is None
+    assert historical_candle_gate(rows,1920000,details,"down")["pass"]
+    low={**details,"15m":{**details["15m"],"quote_volume_ratio_to_prior20_median":1.49}}
+    assert not historical_candle_gate(rows,1920000,low,"up")["pass"]
+    assert historical_candle_gate(rows,10000000,low,"up")["pass"]
+    inactive=[r.copy() for r in rows]
+    for r in inactive[:7]:r[7]="0"
+    assert not historical_candle_gate(inactive,1780000,details,"up")["pass"]
+    concentrated=[r.copy() for r in rows];concentrated[0][7]="1000000"
+    assert not historical_candle_gate(concentrated,2900000,details,"up")["pass"]
+    extended={**details,"15m":{**details["15m"],"close":101.01}}
+    assert not historical_candle_gate(rows,1920000,extended,"up")["pass"]
+    assert liq_bt_stats([])["directional_payoff_ratio"] is None
+    print("LIQ_BT_SELFTEST PASS 8 assertions",flush=True)
+
+def replay_multi(series,start,split,end,min_volume,models=False,liquidity_research=False):
     from bisect import bisect_right
     bar_closes={b:[int(r[0])+PERIODS[b]*60000 for r in series[b]] for b in V3_BARS}
     rows=series["15m"]
     # Recalculate rolling 249-candle indicators only from bars closed by the simulated timestamp.
     cache={b:{} for b in V3_BARS}
-    strategies=("strict_A","structure_baseline")+ (RESEARCH_MODELS if models else ())
+    strategies=("strict_A","structure_baseline")+ (RESEARCH_MODELS if models else ())+(("strict_A_candle_gate",) if liquidity_research else ())
     events={k:{g:[] for g in BT_GROUPS} for k in strategies}
     model_counts={k:{g:0 for g in BT_GROUPS} for k in RESEARCH_MODELS} if models else {}
     last_exit={}; eval_count=0; missing_history=0; below_volume=0
     signal_counts={g:0 for g in BT_GROUPS}
     base_counts={g:0 for g in BT_GROUPS}
+    gate_counts={g:{"under_10m":{"pass":0,"reject":0},"10m_plus":{"pass":0,"reject":0}} for g in BT_GROUPS}
     for i,ts in enumerate(bar_closes["15m"]):
         if not start<=ts<end: continue
         indices={b:bisect_right(bar_closes[b],ts)-1 for b in V3_BARS}
         if i<95 or any(j<199 for j in indices.values()): missing_history+=1; continue
-        if sum(float(r[7]) for r in rows[i-95:i+1])<min_volume: below_volume+=1; continue
+        window=rows[i-95:i+1]
+        volume=sum(float(r[7]) for r in window)
+        if volume<min_volume: below_volume+=1; continue
         details={}
         for b,j in indices.items():
             if j not in cache[b]:
@@ -574,10 +621,16 @@ def replay_multi(series,start,split,end,min_volume,models=False):
                 hypotheses=model_signals(details,prior,h,d) if models else {}
                 for name,ok in hypotheses.items():
                     if ok: model_counts[name][g]+=1
+                gate=None
+                if strict and liquidity_research:
+                    gate=historical_candle_gate(window,volume,details,d)
+                    gate_counts[g][gate["tier"]]["pass" if gate["pass"] else "reject"]+=1
                 if strict: signal_counts[g]+=1
                 if baseline: base_counts[g]+=1
                 if (segment=="earlier" and exit_ts>split) or exit_ts>bar_closes["15m"][-1]: continue
-                for strategy,ok in (("strict_A",strict),("structure_baseline",baseline),*hypotheses.items()):
+                candidates=(("strict_A",strict),("structure_baseline",baseline),*hypotheses.items())
+                if liquidity_research: candidates+=(("strict_A_candle_gate",bool(gate and gate["pass"])),)
+                for strategy,ok in candidates:
                     # One open observation per strategy, horizon and symbol, regardless of direction.
                     key=(strategy,h,segment)
                     if not ok or ts<last_exit.get(key,0): continue
@@ -585,8 +638,11 @@ def replay_multi(series,start,split,end,min_volume,models=False):
                     if e is None: continue
                     event={**e,"signal_close_utc":utc(ts),"segment":segment,"direction":d,"horizon_hours":hours,
                        "evidence_close_utc":{b:details[b]["confirmed_close_utc"] for b in V3_BARS}}
+                    if liquidity_research:
+                        event.update({"quote_volume_24h":volume,"tier":"under_10m" if volume<10000000 else "10m_plus",
+                                      "historical_candle_gate":gate if strategy!="structure_baseline" else None})
                     events[strategy][g].append(event);last_exit[key]=exit_ts
-    return {"evaluated":eval_count,"missing_history":missing_history,"below_volume":below_volume,"raw_A_signals":signal_counts,"raw_baseline_signals":base_counts,"raw_model_signals":model_counts,"events":events}
+    return {"evaluated":eval_count,"missing_history":missing_history,"below_volume":below_volume,"raw_A_signals":signal_counts,"raw_baseline_signals":base_counts,"raw_model_signals":model_counts,"events":events,**({"raw_gate_counts":gate_counts} if liquidity_research else {})}
 
 def bt_selftest():
     test=[[str(i*900000),"100","102","99","101","1","1","100","1"] for i in range(30)]
@@ -604,6 +660,8 @@ def bt_selftest():
 def run_multi_backtest(cfg):
     v3_selftest();bt_selftest()
     models=cfg["mode"]=="model_backtest"
+    liquidity_research=cfg["mode"]=="liquidity_backtest"
+    if liquidity_research: liquidity_backtest_selftest()
     if models: research_selftest()
     symbols=sorted(set(cfg["symbols"]))
     if not 1<=len(symbols)<=6:raise ValueError("multi_backtest requires 1–6 named contracts")
@@ -619,7 +677,7 @@ def run_multi_backtest(cfg):
         try:
             if category(available.get(symbol,{}))!="crypto":raise ValueError("not a verified currently active crypto perpetual")
             series={b:historical_rows(symbol,b,start-250*PERIODS[b]*60000,cutoff) for b in V3_BARS}
-            result=replay_multi(series,start,split,end,float(cfg["min_quote_volume"]),models=models)
+            result=replay_multi(series,start,split,end,float(cfg["min_quote_volume"]),models=models,liquidity_research=liquidity_research)
             result["instId"]=symbol
             result["history"]={b:{"count":len(r),"first_open_utc":utc(r[0][0]),"last_close_utc":utc(int(r[-1][0])+PERIODS[b]*60000)} for b,r in series.items()}
             records.append(result)
@@ -628,17 +686,28 @@ def run_multi_backtest(cfg):
             errors.append({"instId":symbol,"error":str(e)})
             print("BT_MISSING",json.dumps(errors[-1]),flush=True)
     stats={}
-    for strategy in ("strict_A","structure_baseline")+(RESEARCH_MODELS if models else ()):
+    statfn=liq_bt_stats if liquidity_research else event_stats
+    for strategy in ("strict_A","structure_baseline")+(RESEARCH_MODELS if models else ())+(("strict_A_candle_gate",) if liquidity_research else ()) :
         stats[strategy]={}
         for g in BT_GROUPS:
             es=[e for r in records for e in r["events"][strategy][g]]
-            stats[strategy][g]={"all":event_stats(es),"earlier":event_stats([e for e in es if e["segment"]=="earlier"]),
-                "later_holdout":event_stats([e for e in es if e["segment"]=="later_holdout"])}
+            stats[strategy][g]={"all":statfn(es),"earlier":statfn([e for e in es if e["segment"]=="earlier"]),
+                "later_holdout":statfn([e for e in es if e["segment"]=="later_holdout"])}
     summary={"engine":"V3.2" if models else "V3.1","rule":RESEARCH_RULE if models else V3_RULE,"source":BASE,"config":cfg,"signal_start_utc":utc(start),"holdout_start_utc":utc(split),
        "signal_end_utc":utc(end),"history_cutoff_utc":utc(cutoff),"horizon_hours":BT_HOURS,"requested_symbols":symbols,
        "successful_symbols":len(records),"failed_symbols":len(errors),"evaluated_windows":sum(r["evaluated"] for r in records),
        "missing_history_windows":sum(r["missing_history"] for r in records),"below_volume_windows":sum(r["below_volume"] for r in records),
        "statistics":stats,"limitations":"fixed current-active named cohort, survivorship/selection and market-regime bias; 249-bar rolling windows; no fees, slippage, funding, liquidation, fills, capital, or return simulation; overlapping cross-symbol events are correlated; direction statistics are not profit or probabilities; chronological holdout is not external validation; no tuned thresholds"}
+    if liquidity_research:
+        summary.update({"engine":"V3.4-research","rule":LIQ_BT_RULE,
+           "quote_status":"UNVERIFIED: historical best bid/ask and ticker timestamp not acquired",
+           "full_live_v33_validation":False,
+           "raw_gate_counts":{g:{tier:{k:sum(r["raw_gate_counts"][g][tier][k] for r in records) for k in ("pass","reject")}
+                                  for tier in ("under_10m","10m_plus")} for g in BT_GROUPS},
+           "paired_holdout":{g:{tier:{k:liq_bt_stats([e for r in records for e in r["events"]["strict_A"][g]
+                 if e["segment"]=="later_holdout" and e["tier"]==tier and e["historical_candle_gate"]["pass"]==(k=="pass")])
+                 for k in ("pass","reject")} for tier in ("under_10m","10m_plus")} for g in BT_GROUPS},
+           "additional_limits":"candle-only policy comparison; separate strategy clocks select different observations; paired_holdout partitions the same baseline observations and is descriptive; payoff ratio uses theoretical directional changes, adverse excursion is not account drawdown; never a trade simulation; full quote gate untested"})
     Path("radar-result.json").write_text(json.dumps({**summary,"records":records,"errors":errors},ensure_ascii=False,indent=2,allow_nan=False))
     print("BT_SUMMARY",json.dumps(summary,allow_nan=False),flush=True)
     if not records: raise SystemExit("No usable historical cohort records")
@@ -649,10 +718,10 @@ def main():
     cfg=DEFAULTS.copy()
     p=Path("okx-radar-request.json")
     if p.exists(): cfg.update(json.loads(p.read_text()))
-    if cfg["bar"] not in PERIODS or cfg["signal"] not in SIGNALS or cfg["mode"] not in {"scan","deep","train","backtest","multi","multi_backtest","model_backtest"} or cfg["volume_bar"] not in {"4H","15m"}: raise ValueError("invalid query")
+    if cfg["bar"] not in PERIODS or cfg["signal"] not in SIGNALS or cfg["mode"] not in {"scan","deep","train","backtest","multi","multi_backtest","model_backtest","liquidity_backtest"} or cfg["volume_bar"] not in {"4H","15m"}: raise ValueError("invalid query")
     if not isinstance(cfg["symbols"],list) or not 2<=int(cfg["hist_count"])<=10 or not 0<=int(cfg["deep_limit"])<=20: raise ValueError("invalid query limits")
     if not math.isfinite(float(cfg["min_quote_volume"])) or float(cfg["min_quote_volume"])<0: raise ValueError("invalid volume threshold")
-    if cfg["mode"] in ("multi_backtest","model_backtest"):
+    if cfg["mode"] in ("multi_backtest","model_backtest","liquidity_backtest"):
         run_multi_backtest(cfg)
         return
     if cfg["mode"]=="multi":

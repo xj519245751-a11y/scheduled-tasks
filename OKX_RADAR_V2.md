@@ -54,3 +54,6 @@ signal 支持 all, top, bottom, gold, dead, red, green, red_shrinking, green_shr
 
 ## V3.3 流动性分档严格筛选（实时）
 保留用户指定的100万 USDT完整24h报价额初筛门槛。对当前 mode=multi 增加流动性质量覆盖层，V3.0技术评级、既有历史回测不变。所有候选必须有有效最佳买卖报价、报价时间与查询快照相差不超过120秒；成交额>=1000万价差不超过30bps（0.30%），成交额不足1000万价差不超过15bps（0.15%），低成交额还要求最近96根15m K线至少90根有成交、最大单根15m成交额占24h总额不超过25%。基本流动性失败的A/B降为C，保留原等级和原因供研究。低成交额A类另需15m相对成交额>=1.5、1H>=1.0、已收盘突破的延伸距离<=1倍15m ATR；不满足降B等待确认。价差仅当时最优买卖报价，不代表盘口深度、实际滑点或成交保证；阈值为未回测的保守研究设定，不宣称胜率改善。V3_SUMMARY包含 before_liquidity_groups、liquidity_tiers，V3_RESULT记录liquidity_quality、base_grade及降级理由。历史模式仍为旧规则（不含历史盘口）；V3.3无自动交易或监控改动。
+
+## V3.4 独立研究：K线可还原的 V3.3 流动性门控
+新增 mode=liquidity_backtest（1–6个指定合约，14–60天），同一历史快照逐时点比较 strict_A、structure_baseline、strict_A_candle_gate。最后一项仅应用 V3.3 可由当时完整确认K线还原的条件：低成交额档的活跃度、成交额集中度、15m/1H相对成交额与ATR延伸。历史最佳买卖报价与报价时差未取得，明确 quote_status=UNVERIFIED、full_live_v33_validation=false；不得当作完整V3.3历史表现。BT_SUMMARY提供前段/后段、六方向、raw_gate_counts（按当时成交额档的原始信号次数）及 paired_holdout（同一旧A留出样本按通过/淘汰分组，非独立策略）。方向性平均正负变动比与最大逆向波动不是实际交易盈亏比或资金回撤；无手续费、资金费、滑点、强平和仓位模拟。LIQ_BT_SELFTEST 为边界测试。实时 mode=multi 及旧模式不变，不开启监控或交易。
