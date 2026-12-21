@@ -1,12 +1,10 @@
 {
-  "mode": "backtest",
-  "bar": "4H",
-  "signal": "top",
+  "mode": "train",
+  "bar": "15m",
+  "signal": "all",
   "min_quote_volume": 0,
   "volume_bar": "15m",
   "symbols": [
-    "HOME-USDT-SWAP",
-    "BTC-USDT-SWAP",
-    "ETH-USDT-SWAP"
+    "HOME-USDT-SWAP"
   ]
 }
