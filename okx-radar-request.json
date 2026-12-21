@@ -1,11 +1,19 @@
 {
-  "mode": "multi",
+  "mode": "evolution_backtest",
   "bar": "4H",
   "signal": "all",
   "min_quote_volume": 1000000,
   "volume_bar": "15m",
   "hist_count": 3,
   "deep_limit": 0,
-  "symbols": [],
-  "request_id": "auto-watch-20261222T014425+0800"
+  "backtest_days": 60,
+  "symbols": [
+    "BTC-USDT-SWAP",
+    "ETH-USDT-SWAP",
+    "SOL-USDT-SWAP",
+    "HOME-USDT-SWAP",
+    "ASTER-USDT-SWAP",
+    "DOOD-USDT-SWAP"
+  ],
+  "request_id": "evo-acceptance-1797876615545"
 }

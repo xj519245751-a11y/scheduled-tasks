@@ -57,3 +57,6 @@ signal 支持 all, top, bottom, gold, dead, red, green, red_shrinking, green_shr
 
 ## V3.4 独立研究：K线可还原的 V3.3 流动性门控
 新增 mode=liquidity_backtest（1–6个指定合约，14–60天），同一历史快照逐时点比较 strict_A、structure_baseline、strict_A_candle_gate。最后一项仅应用 V3.3 可由当时完整确认K线还原的条件：低成交额档的活跃度、成交额集中度、15m/1H相对成交额与ATR延伸。历史最佳买卖报价与报价时差未取得，明确 quote_status=UNVERIFIED、full_live_v33_validation=false；不得当作完整V3.3历史表现。BT_SUMMARY提供前段/后段、六方向、raw_gate_counts（按当时成交额档的原始信号次数）及 paired_holdout（同一旧A留出样本按通过/淘汰分组，非独立策略）。方向性平均正负变动比与最大逆向波动不是实际交易盈亏比或资金回撤；无手续费、资金费、滑点、强平和仓位模拟。LIQ_BT_SELFTEST 为边界测试。实时 mode=multi 及旧模式不变，不开启监控或交易。
+
+## V3.5 有边界自主研究与策略晋级
+mode=evolution_backtest，仅100万U与60天固定；固定12币同一历史窗口（BTC、ETH、SOL、HOME、ASTER、DOOD、BCH、ZEC、XRP、ADA、LINK、DOGE）。六币可用于程序验收但不能晋级。按固定28日UTC epoch，前32天训练选择一项额外过滤（仅量能1.5/2倍、ATR<=1、平衡RSI、1H量能>=1.2），后两个14天留出分别验证。每组训练和两个留出均需基线>=40、候选>=30、保留率>=60%、方向命中提高>=10个百分点、理论中位数方向变动为正且不劣、逆向波动中位数不劣；只允许基线A降B，绝不新增A或降低V3.3流动性条件。所有12币完整且无历史缺失、验证epoch不与上次已完成评估重叠才可将 EVO_SUMMARY.next_policy 写入独立分支 okx-radar-policy.json；未晋级可只更新新epoch检查点。读取原policy SHA/内容核对 before_policy，原子写入，禁止任意代码自动修改。本次初始revision=0、无额外过滤。实时仍输出 engine=V3.3/rule=strict-v3.3-liquidity 和 policy_revision/policy_groups；同实际grade进行提醒。历史成交报价和时间未验证，方向比较是事后配对K线子样本，不等同真实收益；候选集合固定，跨币事件相关，样本少、风险恶化、缺失、过期或冲突时不晋级。EVO_SELFTEST检查规则边界。不自动交易、不调整底层标准、不修改原筛选器、主分支、微信推送或付费设置。

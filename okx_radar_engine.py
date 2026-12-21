@@ -325,8 +325,41 @@ def liquidity_selftest():
     print("LIQUIDITY_SELFTEST PASS 10 assertions",flush=True)
 
 
+# V3.5 bounded autonomous A-grade quality overlay. This can only downgrade A;
+# it cannot add an A, relax the underlying V3.3 rule, or place orders.
+EVO_FILTERS=("volume_1_5","volume_2","atr_1","rsi_balanced","hour_volume_1_2")
+EVO_POLICY_PATH=Path("okx-radar-policy.json")
+EVO_SCHEMA="bounded-a-filter-v1"
+EVO_COHORT=set("BTC ETH SOL HOME ASTER DOOD BCH ZEC XRP ADA LINK DOGE".split())
+EVO_COHORT={x+"-USDT-SWAP" for x in EVO_COHORT}
+def read_evo_policy():
+    p=json.loads(EVO_POLICY_PATH.read_text()) if EVO_POLICY_PATH.exists() else {"schema":EVO_SCHEMA,"revision":0,"groups":{},"last_epoch_end":None}
+    if set(p)!={"schema","revision","groups","last_epoch_end"} or p["schema"]!=EVO_SCHEMA or type(p["revision"]) is not int or p["revision"]<0:raise ValueError("invalid bounded research policy")
+    if p["last_epoch_end"] is not None:dt.datetime.fromisoformat(p["last_epoch_end"])
+    if not isinstance(p["groups"],dict):raise ValueError("invalid groups")
+    for g,v in p["groups"].items():
+        if g not in BT_GROUPS or not isinstance(v,list) or len(v)!=len(set(v)) or any(x not in EVO_FILTERS for x in v):raise ValueError("unknown or invalid bounded filter")
+    return p
+
+def evo_features(details,direction):
+    d=details.get("15m",{});h=details.get("1H",{})
+    ratio=d.get("quote_volume_ratio_to_prior20_median")
+    hr=h.get("quote_volume_ratio_to_prior20_median")
+    atr=d.get("atr14");level=d.get("resistance_20" if direction=="up" else "support_20");close=d.get("close")
+    rsi=d.get("rsi14")
+    return {"volume_1_5":ratio is not None and ratio>=1.5,"volume_2":ratio is not None and ratio>=2,
+        "atr_1":bool(atr and level and close is not None and abs(close-level)<=atr),
+        "rsi_balanced":rsi is not None and (45<=rsi<=70 if direction=="up" else 30<=rsi<=55),
+        "hour_volume_1_2":hr is not None and hr>=1.2}
+
+def evo_grade(base,details,direction,filters):
+    if base["grade"]!="A" or not filters:return base
+    f=evo_features(details,direction); failed=[k for k in filters if not f[k]]
+    return {**base,"grade":"B","reasons":base["reasons"]+["bounded research filter not met: "+k for k in failed]} if failed else base
+
 def run_v3(cfg):
     v3_selftest();liquidity_selftest()
+    policy=read_evo_policy()
     cutoff=int(time.time()*1000)
     instruments=api("public/instruments",instType="SWAP")
     live={i["instId"]:i for i in instruments if i.get("settleCcy")=="USDT" and i.get("state")=="live" and i["instId"].endswith("-USDT-SWAP")}
@@ -378,8 +411,10 @@ def run_v3(cfg):
         t=tickers[s]
         quality=liquidity_quality(rows,v,t,cutoff,details)
         groups={h+"_"+d:liquidity_grade(v3_grade(details,h,d),quality,details,d) for h in V3_GROUPS for d in ("up","down")}
+        pre_evo={g:v["grade"] for g,v in groups.items()}
+        groups={g:evo_grade(v,details,g.rsplit("_",1)[1],policy["groups"].get(g,[])) for g,v in groups.items()}
         optional=optional_data(s,oi_map)
-        return s,{"instId":s,"last":t["last"],"ticker_utc":utc(t["ts"]),"volume24":v,
+        return s,{"instId":s,"policy_revision":policy["revision"],"before_evo_grades":pre_evo,"last":t["last"],"ticker_utc":utc(t["ts"]),"volume24":v,
                   "multi_timeframe":details,"detail_errors":detail_errors,"groups":groups,"liquidity_quality":quality,
                   "derivatives_context":optional},None
     records=[]
@@ -395,7 +430,7 @@ def run_v3(cfg):
     base_counts={g:{k:sum(a["groups"][g]["base_grade"]==k for a in records) for k in ("A","B","C")} for g in groups}
     quality_stats={tier:{"count":sum(a["liquidity_quality"]["tier"]==tier for a in records),"pass":sum(a["liquidity_quality"]["tier"]==tier and a["liquidity_quality"]["liquidity_pass"] for a in records),"fail":sum(a["liquidity_quality"]["tier"]==tier and not a["liquidity_quality"]["liquidity_pass"] for a in records)} for tier in ("under_10m","10m_plus")}
     summary={"engine":"V3.3","rule":LIVE_RULE,"source":BASE,"config":cfg,"snapshot_utc":utc(cutoff),
-       "finished_utc":dt.datetime.now(dt.timezone.utc).isoformat(),"live_contracts":len(live),"ticker_count":len(tickers),
+       "finished_utc":dt.datetime.now(dt.timezone.utc).isoformat(),"policy_revision":policy["revision"],"policy_groups":policy["groups"],"live_contracts":len(live),"ticker_count":len(tickers),
        "target_count":len(targets),"crypto_count":len(crypto),"excluded_non_crypto":len(excluded),"unknown_category":len(unknown),
        "volume_eligible":len(eligible),"volume_below":below,"volume_missing":sum(e["phase"]=="volume" for e in errors),
        "four_period_complete":full,"four_period_warmed":warmed,"detail_missing":len(records)-full,
@@ -575,7 +610,7 @@ def liquidity_backtest_selftest():
     assert liq_bt_stats([])["directional_payoff_ratio"] is None
     print("LIQ_BT_SELFTEST PASS 8 assertions",flush=True)
 
-def replay_multi(series,start,split,end,min_volume,models=False,liquidity_research=False):
+def replay_multi(series,start,split,end,min_volume,models=False,liquidity_research=False,evo_research=False):
     from bisect import bisect_right
     bar_closes={b:[int(r[0])+PERIODS[b]*60000 for r in series[b]] for b in V3_BARS}
     rows=series["15m"]
@@ -638,6 +673,7 @@ def replay_multi(series,start,split,end,min_volume,models=False,liquidity_resear
                     if e is None: continue
                     event={**e,"signal_close_utc":utc(ts),"segment":segment,"direction":d,"horizon_hours":hours,
                        "evidence_close_utc":{b:details[b]["confirmed_close_utc"] for b in V3_BARS}}
+                    if evo_research and strategy=="strict_A_candle_gate":event["evo_features"]=evo_features(details,d)
                     if liquidity_research:
                         event.update({"quote_volume_24h":volume,"tier":"under_10m" if volume<10000000 else "10m_plus",
                                       "historical_candle_gate":gate if strategy!="structure_baseline" else None})
@@ -657,27 +693,96 @@ def bt_selftest():
     assert bisect_right([900000,1800000,2700000],1800000)-1==1
     print("BT_SELFTEST PASS 7 assertions",flush=True)
 
+# Candidate selection is restricted to fixed additional filters. Two held-out
+# partitions are frozen, never used to choose the candidate, and cannot overlap
+# a prior approved/attempted validation epoch. Comparisons are paired subsets.
+def evo_stats(es, filters):
+    chosen=[e for e in es if all(e["evo_features"].get(k,False) for k in filters)]
+    return liq_bt_stats(chosen)
+
+def evo_gate(base,candidate):
+    # Descriptive risk controls, not statistically independent probability evidence.
+    n=base["sample"];m=candidate["sample"]
+    return bool(n>=40 and m>=30 and m/n>=0.60 and
+        candidate["direction_accuracy"]>=base["direction_accuracy"]+0.10 and
+        candidate["median_directional_pct"]>0 and
+        candidate["median_directional_pct"]>=base["median_directional_pct"] and
+        candidate["median_max_adverse_pct"]>=base["median_max_adverse_pct"])
+
+def evo_decision(records,policy,start,split1,split2,end,complete):
+    iso=lambda e,k: int(dt.datetime.fromisoformat(e[k]).timestamp()*1000)
+    segments=((start,split1),(split1,split2),(split2,end))
+    results={}; new_groups={g:list(v) for g,v in policy["groups"].items()}
+    # A decision is allowed only on a fresh non-overlapping validation epoch.
+    fresh=(policy["last_epoch_end"] is None or dt.datetime.fromisoformat(policy["last_epoch_end"])<=dt.datetime.fromtimestamp(split1/1000,dt.timezone.utc))
+    for g in BT_GROUPS:
+        es=[e for r in records for e in r["events"]["strict_A_candle_gate"][g]]
+        p=[ [e for e in es if lo<=iso(e,"signal_close_utc")<hi and iso(e,"exit_utc")<=hi] for lo,hi in segments]
+        base_filter=policy["groups"].get(g,[])
+        bases=[evo_stats(x,base_filter) for x in p]
+        options=[]
+        for k in EVO_FILTERS:
+            if k in base_filter:continue
+            f=base_filter+[k]; st=evo_stats(p[0],f)
+            if evo_gate(bases[0],st):options.append((st["direction_accuracy"],st["median_directional_pct"],k,f))
+        # Deterministic training-only selection; never search holdout for an alternative.
+        selected=max(options,default=None)
+        result={"champion_filters":base_filter,"champion":bases,"selected":None,"checks":[],"promote":False}
+        if selected:
+            f=selected[3];stats=[evo_stats(x,f) for x in p]
+            checks=[evo_gate(b,c) for b,c in zip(bases,stats)]
+            result.update({"selected":f,"challenger":stats,"checks":checks,"promote":bool(complete and fresh and all(checks))})
+            if result["promote"]:new_groups[g]=f
+        results[g]=result
+    promotion=bool(complete and fresh and any(g["promote"] for g in results.values()))
+    # Record completed fresh evaluation even without promotion to prevent repeat selection.
+    decision={"schema":EVO_SCHEMA,"revision":policy["revision"]+int(promotion),"groups":new_groups,"last_epoch_end":utc(end)} if complete and fresh else policy
+    return {"groups":results,"fresh_epoch":fresh,"complete":complete,"promotion":promotion,"checkpoint_changed":decision!=policy,"before_policy":policy,"next_policy":decision,
+        "limitations":"Only candle-reconstructable V3.3 A subsets; actual historical bid/ask and timestamps unverified. Filters never broaden A. Three chronological partitions, no exit crossing boundary; correlated events and fixed cohort, no fill/cost/portfolio simulation. Not a forecast probability."}
+
+def evo_selftest():
+    b={"sample":50,"direction_accuracy":0.5,"median_directional_pct":0.1,"median_max_adverse_pct":-2}
+    c={"sample":35,"direction_accuracy":0.7,"median_directional_pct":0.3,"median_max_adverse_pct":-1}
+    assert evo_gate(b,c)
+    assert not evo_gate(b,{**c,"sample":29})
+    assert not evo_gate(b,{**c,"direction_accuracy":0.55})
+    assert not evo_gate(b,{**c,"median_max_adverse_pct":-3})
+    assert not evo_gate(b,{**c,"median_directional_pct":-0.1})
+    base={"grade":"A","reasons":[]}
+    assert evo_grade(base,{},"up",["volume_2"])["grade"]=="B"
+    assert evo_grade({"grade":"C","reasons":[]},{},"up",[])["grade"]=="C"
+    assert evo_grade(base,{},"up",[])==base
+    print("EVO_SELFTEST PASS 8 assertions",flush=True)
+
 def run_multi_backtest(cfg):
     v3_selftest();bt_selftest()
     models=cfg["mode"]=="model_backtest"
-    liquidity_research=cfg["mode"]=="liquidity_backtest"
+    evo_research=cfg["mode"]=="evolution_backtest"
+    liquidity_research=cfg["mode"]=="liquidity_backtest" or evo_research
+    if evo_research:evo_selftest()
     if liquidity_research: liquidity_backtest_selftest()
     if models: research_selftest()
     symbols=sorted(set(cfg["symbols"]))
-    if not 1<=len(symbols)<=6:raise ValueError("multi_backtest requires 1–6 named contracts")
+    if not 1<=len(symbols)<=(12 if evo_research else 6):raise ValueError("backtest symbol count outside supported bounds")
     days=int(cfg.get("backtest_days",30))
     if not 14<=days<=60:raise ValueError("backtest_days 14–60")
     cutoff=int(time.time()*1000)//900000*900000
     day=86400000
     # Common signal window ends 72h before the latest available close, to allow all horizons.
     end=cutoff-3*day;start=end-days*day;split=start+int(days*2/3)*day
+    if evo_research:
+        if days!=60 or float(cfg["min_quote_volume"])!=1000000:raise ValueError("evolution requires fixed 60 days and 1m turnover")
+        # Fixed 28-day UTC epochs avoid repeatedly trying overlapping holdouts.
+        end=((cutoff-3*day)//(28*day))*(28*day)
+        start=end-60*day;split=end-28*day;split2=end-14*day
+        policy=read_evo_policy()
     available={i["instId"]:i for i in api("public/instruments",instType="SWAP") if i.get("settleCcy")=="USDT" and i.get("state")=="live"}
     records=[];errors=[]
     for symbol in symbols:
         try:
             if category(available.get(symbol,{}))!="crypto":raise ValueError("not a verified currently active crypto perpetual")
             series={b:historical_rows(symbol,b,start-250*PERIODS[b]*60000,cutoff) for b in V3_BARS}
-            result=replay_multi(series,start,split,end,float(cfg["min_quote_volume"]),models=models,liquidity_research=liquidity_research)
+            result=replay_multi(series,start,split,end,float(cfg["min_quote_volume"]),models=models,liquidity_research=liquidity_research,evo_research=evo_research)
             result["instId"]=symbol
             result["history"]={b:{"count":len(r),"first_open_utc":utc(r[0][0]),"last_close_utc":utc(int(r[-1][0])+PERIODS[b]*60000)} for b,r in series.items()}
             records.append(result)
@@ -708,6 +813,12 @@ def run_multi_backtest(cfg):
                  if e["segment"]=="later_holdout" and e["tier"]==tier and e["historical_candle_gate"]["pass"]==(k=="pass")])
                  for k in ("pass","reject")} for tier in ("under_10m","10m_plus")} for g in BT_GROUPS},
            "additional_limits":"candle-only policy comparison; separate strategy clocks select different observations; paired_holdout partitions the same baseline observations and is descriptive; payoff ratio uses theoretical directional changes, adverse excursion is not account drawdown; never a trade simulation; full quote gate untested"})
+    if evo_research:
+        complete=set(symbols)==EVO_COHORT and len(records)==len(symbols) and not errors and all(r["missing_history"]==0 for r in records)
+        decision=evo_decision(records,policy,start,split,split2,end,complete)
+        decision.update({"engine":"V3.5-evolution","config":cfg,"window_start_utc":utc(start),"validation1_start_utc":utc(split),"validation2_start_utc":utc(split2),"epoch_end_utc":utc(end),"history_cutoff_utc":utc(cutoff),"successful_symbols":len(records),"failed_symbols":len(errors),"required_cohort":sorted(EVO_COHORT),"quote_status":"UNVERIFIED","full_live_v33_validation":False})
+        summary["evolution"]=decision
+        print("EVO_SUMMARY",json.dumps(decision,allow_nan=False),flush=True)
     Path("radar-result.json").write_text(json.dumps({**summary,"records":records,"errors":errors},ensure_ascii=False,indent=2,allow_nan=False))
     print("BT_SUMMARY",json.dumps(summary,allow_nan=False),flush=True)
     if not records: raise SystemExit("No usable historical cohort records")
@@ -718,10 +829,10 @@ def main():
     cfg=DEFAULTS.copy()
     p=Path("okx-radar-request.json")
     if p.exists(): cfg.update(json.loads(p.read_text()))
-    if cfg["bar"] not in PERIODS or cfg["signal"] not in SIGNALS or cfg["mode"] not in {"scan","deep","train","backtest","multi","multi_backtest","model_backtest","liquidity_backtest"} or cfg["volume_bar"] not in {"4H","15m"}: raise ValueError("invalid query")
+    if cfg["bar"] not in PERIODS or cfg["signal"] not in SIGNALS or cfg["mode"] not in {"scan","deep","train","backtest","multi","multi_backtest","model_backtest","liquidity_backtest","evolution_backtest"} or cfg["volume_bar"] not in {"4H","15m"}: raise ValueError("invalid query")
     if not isinstance(cfg["symbols"],list) or not 2<=int(cfg["hist_count"])<=10 or not 0<=int(cfg["deep_limit"])<=20: raise ValueError("invalid query limits")
     if not math.isfinite(float(cfg["min_quote_volume"])) or float(cfg["min_quote_volume"])<0: raise ValueError("invalid volume threshold")
-    if cfg["mode"] in ("multi_backtest","model_backtest","liquidity_backtest"):
+    if cfg["mode"] in ("multi_backtest","model_backtest","liquidity_backtest","evolution_backtest"):
         run_multi_backtest(cfg)
         return
     if cfg["mode"]=="multi":
