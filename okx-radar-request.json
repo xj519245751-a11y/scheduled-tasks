@@ -1,11 +1,22 @@
 {
-  "mode": "scan",
+  "mode": "deep",
   "bar": "4H",
   "signal": "all",
-  "min_quote_volume": 10000000,
+  "min_quote_volume": 0,
   "volume_bar": "15m",
   "hist_count": 3,
   "deep_limit": 0,
-  "symbols": [],
-  "request_id": "dual-divergence-1797865166169"
+  "symbols": [
+    "ETH-USDT-SWAP",
+    "ZEC-USDT-SWAP",
+    "HYPE-USDT-SWAP",
+    "UNI-USDT-SWAP",
+    "LTC-USDT-SWAP",
+    "AAVE-USDT-SWAP",
+    "LIT-USDT-SWAP",
+    "RESOLV-USDT-SWAP",
+    "BCH-USDT-SWAP",
+    "LUNA-USDT-SWAP"
+  ],
+  "request_id": "divergence-confirm-1797865328163"
 }
