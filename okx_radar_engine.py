@@ -12,7 +12,7 @@ from pathlib import Path
 BASE = "https://www.okx.com/api/v5/"
 PERIODS = {"5m":5,"15m":15,"30m":30,"1H":60,"2H":120,"4H":240,"6H":360,"12H":720,"1D":1440}
 SIGNALS = {"all","top","bottom","gold","dead","red","green","red_shrinking","green_shrinking","breakout_up","breakout_down"}
-DEFAULTS = {"bar":"4H","min_quote_volume":10000000,"signal":"all","symbols":[],"mode":"scan","deep_limit":8,"hist_count":3,"volume_bar":"4H"}
+DEFAULTS = {"bar":"4H","min_quote_volume":1000000,"signal":"all","symbols":[],"mode":"scan","deep_limit":8,"hist_count":3,"volume_bar":"4H"}
 
 def utc(ms):
     return dt.datetime.fromtimestamp(int(ms)/1000,dt.timezone.utc).isoformat()
@@ -391,13 +391,80 @@ def event_stats(events):
        "direction_accuracy":sum(x>0 for x in ret)/n,"median_directional_pct":statistics.median(ret),
        "mean_directional_pct":statistics.mean(ret),"median_max_adverse_pct":statistics.median(e["max_adverse_pct"] for e in events)}
 
-def replay_multi(series,start,split,end,min_volume):
+# V3.2 pre-specified research hypotheses, not live grades.
+RESEARCH_MODELS=("continuation","pullback_recovery","divergence_reversal")
+RESEARCH_RULE="models-v3.2-fixed"
+def model_signals(details,prior,h,d):
+    want="bullish" if d=="up" else "bearish"
+    opposite="bearish" if d=="up" else "bullish"
+    s=1 if d=="up" else -1
+    short=details["15m"];prev=prior.get("15m")
+    result={k:False for k in RESEARCH_MODELS}
+    if not prev or any(details[b].get("count",0)<200 for b in V3_BARS):return result
+    htf=("1D","4H") if h=="long" else ("4H","1H")
+    background=all(details[b]["trend"]==want for b in htf) and details["1D"]["trend"]!=opposite
+    if h=="long": background=background and details["1H"]["trend"]!=opposite
+    hist=short.get("histogram_x2",[])
+    volume=short.get("quote_volume_ratio_to_prior20_median")
+    macd_ok=bool(hist and s*hist[-1]>0)
+    ratio_ok=volume is not None and volume>=1.0
+    structure=short["trend"]==want
+    breakout=short["breakout_up" if d=="up" else "breakout_down"]
+    level=short["resistance_20" if d=="up" else "support_20"]
+    atr=short.get("atr14",0)
+    extension_ok=bool(atr and level and abs(short["close"]-level)<=1.5*atr)
+    opposed=short["top" if d=="up" else "bottom"]
+    # Continuation: close-confirmed breakout with higher trend, same-direction momentum and no excessive extension.
+    result["continuation"]=bool(background and structure and macd_ok and ratio_ok and breakout and extension_ok and not opposed)
+    # Pullback: prior short close at/beyond EMA20 against the main direction, now reclaim or MACD cross.
+    cross=s*(prev["close"]-prev["ema20"])<=0 and s*(short["close"]-short["ema20"])>0
+    momentum_cross=short["gold" if d=="up" else "dead"]
+    prior_pullback=prev["trend"]!=want or s*(prev["close"]-prev["ema20"])<=0
+    not_extended=bool(atr and abs(short["close"]-short["ema20"])<=2*atr)
+    result["pullback_recovery"]=bool(background and prior_pullback and structure and (cross or momentum_cross) and macd_ok and ratio_ok and not_extended and not opposed)
+    # Reversal: confirmed relevant-timeframe divergence, prior opposite/mixed structure,
+    # primary not still directional against candidate, and 1H / 15m structure confirmation.
+    primary={"long":"1D","medium":"4H","short":"1H"}[h]
+    p=details[primary];before=prior.get(primary)
+    div=p.get("bottom" if d=="up" else "top")
+    opposing_div=p.get("top" if d=="up" else "bottom")
+    result["divergence_reversal"]=bool(before and div and not opposing_div and before["trend"]!=want and p["trend"]!=opposite and
+        details["1H"]["trend"]==want and structure and macd_ok and ratio_ok and (breakout or cross or momentum_cross) and not opposed and
+        (extension_ok if breakout else not_extended))
+    return result
+
+def research_selftest():
+    def fixture(up):
+        return {"trend":"bullish" if up else "bearish","count":249,"close":101 if up else 99,"ema20":100,
+           "histogram_x2":[0.5,1] if up else [-0.5,-1],"quote_volume_ratio_to_prior20_median":1.5,
+           "breakout_up":up,"breakout_down":not up,"resistance_20":100 if up else 105,"support_20":95 if up else 100,
+           "atr14":2,"gold":up,"dead":not up,"top":False,"bottom":False}
+    up={b:fixture(True) for b in V3_BARS};down={b:fixture(False) for b in V3_BARS}
+    assert model_signals(up,up,"medium","up")["continuation"]
+    assert model_signals(down,down,"short","down")["continuation"]
+    assert not model_signals(down,down,"short","up")["continuation"]
+    prior={**up,"15m":fixture(False)}
+    assert model_signals(up,prior,"short","up")["pullback_recovery"]
+    assert not model_signals(up,up,"short","up")["pullback_recovery"]
+    r={**up,"4H":{**up["4H"],"trend":"mixed","bottom":True}}
+    prior={**up,"4H":fixture(False)}
+    assert model_signals(r,prior,"medium","up")["divergence_reversal"]
+    r["4H"]["trend"]="bearish"
+    assert not model_signals(r,prior,"medium","up")["divergence_reversal"]
+    low={**up,"15m":{**up["15m"],"quote_volume_ratio_to_prior20_median":0.5}}
+    assert not any(model_signals(low,prior,"medium","up").values())
+    print("MODEL_SELFTEST PASS 8 assertions",flush=True)
+
+
+def replay_multi(series,start,split,end,min_volume,models=False):
     from bisect import bisect_right
     bar_closes={b:[int(r[0])+PERIODS[b]*60000 for r in series[b]] for b in V3_BARS}
     rows=series["15m"]
     # Recalculate rolling 249-candle indicators only from bars closed by the simulated timestamp.
     cache={b:{} for b in V3_BARS}
-    events={"strict_A":{g:[] for g in BT_GROUPS},"structure_baseline":{g:[] for g in BT_GROUPS}}
+    strategies=("strict_A","structure_baseline")+ (RESEARCH_MODELS if models else ())
+    events={k:{g:[] for g in BT_GROUPS} for k in strategies}
+    model_counts={k:{g:0 for g in BT_GROUPS} for k in RESEARCH_MODELS} if models else {}
     last_exit={}; eval_count=0; missing_history=0; below_volume=0
     signal_counts={g:0 for g in BT_GROUPS}
     base_counts={g:0 for g in BT_GROUPS}
@@ -412,6 +479,14 @@ def replay_multi(series,start,split,end,min_volume):
                 cache[b][j]=indicator(series[b][max(0,j-248):j+1],b)
             details[b]=cache[b][j]
             assert bar_closes[b][j]<=ts
+        prior={}
+        if models:
+            for b,j in indices.items():
+                k=j-1
+                if k<199: continue
+                if k not in cache[b]: cache[b][k]=indicator(series[b][max(0,k-248):k+1],b)
+                prior[b]=cache[b][k]
+                assert bar_closes[b][k]<bar_closes[b][j]<=ts
         eval_count+=1
         segment="earlier" if ts<split else "later_holdout"
         for h,hours in BT_HOURS.items():
@@ -421,10 +496,13 @@ def replay_multi(series,start,split,end,min_volume):
                 g=h+"_"+d; want="bullish" if d=="up" else "bearish"
                 strict=v3_grade(details,h,d)["grade"]=="A"
                 baseline=all(details[b]["trend"]==want for b in V3_BARS)
+                hypotheses=model_signals(details,prior,h,d) if models else {}
+                for name,ok in hypotheses.items():
+                    if ok: model_counts[name][g]+=1
                 if strict: signal_counts[g]+=1
                 if baseline: base_counts[g]+=1
                 if (segment=="earlier" and exit_ts>split) or exit_ts>bar_closes["15m"][-1]: continue
-                for strategy,ok in (("strict_A",strict),("structure_baseline",baseline)):
+                for strategy,ok in (("strict_A",strict),("structure_baseline",baseline),*hypotheses.items()):
                     # One open observation per strategy, horizon and symbol, regardless of direction.
                     key=(strategy,h,segment)
                     if not ok or ts<last_exit.get(key,0): continue
@@ -433,7 +511,7 @@ def replay_multi(series,start,split,end,min_volume):
                     event={**e,"signal_close_utc":utc(ts),"segment":segment,"direction":d,"horizon_hours":hours,
                        "evidence_close_utc":{b:details[b]["confirmed_close_utc"] for b in V3_BARS}}
                     events[strategy][g].append(event);last_exit[key]=exit_ts
-    return {"evaluated":eval_count,"missing_history":missing_history,"below_volume":below_volume,"raw_A_signals":signal_counts,"raw_baseline_signals":base_counts,"events":events}
+    return {"evaluated":eval_count,"missing_history":missing_history,"below_volume":below_volume,"raw_A_signals":signal_counts,"raw_baseline_signals":base_counts,"raw_model_signals":model_counts,"events":events}
 
 def bt_selftest():
     test=[[str(i*900000),"100","102","99","101","1","1","100","1"] for i in range(30)]
@@ -450,6 +528,8 @@ def bt_selftest():
 
 def run_multi_backtest(cfg):
     v3_selftest();bt_selftest()
+    models=cfg["mode"]=="model_backtest"
+    if models: research_selftest()
     symbols=sorted(set(cfg["symbols"]))
     if not 1<=len(symbols)<=6:raise ValueError("multi_backtest requires 1–6 named contracts")
     days=int(cfg.get("backtest_days",30))
@@ -464,7 +544,7 @@ def run_multi_backtest(cfg):
         try:
             if category(available.get(symbol,{}))!="crypto":raise ValueError("not a verified currently active crypto perpetual")
             series={b:historical_rows(symbol,b,start-250*PERIODS[b]*60000,cutoff) for b in V3_BARS}
-            result=replay_multi(series,start,split,end,float(cfg["min_quote_volume"]))
+            result=replay_multi(series,start,split,end,float(cfg["min_quote_volume"]),models=models)
             result["instId"]=symbol
             result["history"]={b:{"count":len(r),"first_open_utc":utc(r[0][0]),"last_close_utc":utc(int(r[-1][0])+PERIODS[b]*60000)} for b,r in series.items()}
             records.append(result)
@@ -473,13 +553,13 @@ def run_multi_backtest(cfg):
             errors.append({"instId":symbol,"error":str(e)})
             print("BT_MISSING",json.dumps(errors[-1]),flush=True)
     stats={}
-    for strategy in ("strict_A","structure_baseline"):
+    for strategy in ("strict_A","structure_baseline")+(RESEARCH_MODELS if models else ()):
         stats[strategy]={}
         for g in BT_GROUPS:
             es=[e for r in records for e in r["events"][strategy][g]]
             stats[strategy][g]={"all":event_stats(es),"earlier":event_stats([e for e in es if e["segment"]=="earlier"]),
                 "later_holdout":event_stats([e for e in es if e["segment"]=="later_holdout"])}
-    summary={"engine":"V3.1","rule":V3_RULE,"source":BASE,"config":cfg,"signal_start_utc":utc(start),"holdout_start_utc":utc(split),
+    summary={"engine":"V3.2" if models else "V3.1","rule":RESEARCH_RULE if models else V3_RULE,"source":BASE,"config":cfg,"signal_start_utc":utc(start),"holdout_start_utc":utc(split),
        "signal_end_utc":utc(end),"history_cutoff_utc":utc(cutoff),"horizon_hours":BT_HOURS,"requested_symbols":symbols,
        "successful_symbols":len(records),"failed_symbols":len(errors),"evaluated_windows":sum(r["evaluated"] for r in records),
        "missing_history_windows":sum(r["missing_history"] for r in records),"below_volume_windows":sum(r["below_volume"] for r in records),
@@ -494,10 +574,10 @@ def main():
     cfg=DEFAULTS.copy()
     p=Path("okx-radar-request.json")
     if p.exists(): cfg.update(json.loads(p.read_text()))
-    if cfg["bar"] not in PERIODS or cfg["signal"] not in SIGNALS or cfg["mode"] not in {"scan","deep","train","backtest","multi","multi_backtest"} or cfg["volume_bar"] not in {"4H","15m"}: raise ValueError("invalid query")
+    if cfg["bar"] not in PERIODS or cfg["signal"] not in SIGNALS or cfg["mode"] not in {"scan","deep","train","backtest","multi","multi_backtest","model_backtest"} or cfg["volume_bar"] not in {"4H","15m"}: raise ValueError("invalid query")
     if not isinstance(cfg["symbols"],list) or not 2<=int(cfg["hist_count"])<=10 or not 0<=int(cfg["deep_limit"])<=20: raise ValueError("invalid query limits")
     if not math.isfinite(float(cfg["min_quote_volume"])) or float(cfg["min_quote_volume"])<0: raise ValueError("invalid volume threshold")
-    if cfg["mode"]=="multi_backtest":
+    if cfg["mode"] in ("multi_backtest","model_backtest"):
         run_multi_backtest(cfg)
         return
     if cfg["mode"]=="multi":

@@ -44,3 +44,10 @@ signal 支持 all, top, bottom, gold, dead, red, green, red_shrinking, green_shr
 ```json
 {"mode":"multi_backtest","bar":"4H","signal":"all","min_quote_volume":10000000,"volume_bar":"15m","hist_count":3,"deep_limit":0,"backtest_days":30,"symbols":["BTC-USDT-SWAP","ETH-USDT-SWAP","BCH-USDT-SWAP","HOME-USDT-SWAP"],"request_id":"unique-per-request"}
 ```
+
+## V3.2 三类机会模型独立历史研究
+默认 min_quote_volume 1000000 USDT（用户新门槛）。新增 mode=model_backtest，保留 multi_backtest、multi 及 V2 模式不变。采用 V3.1 相同逐时点历史回放、前段/后段留出、6/24/72h、同策略/期限去重；另外预先固定三个研究假设：continuation（高周期同向、15m结构/MACD同向、收盘突破、相对成交额>=1、延伸<=1.5ATR、无反向背离）；pullback_recovery（高周期同向、先前15m回调/反弹、当前结构同向、重返EMA20或MACD交叉、量能>=1、距EMA20<=2ATR、无反向背离）；divergence_reversal（目标主周期已确认背离、前一主周期未形成目标方向结构、当前主周期不再反向、1H与15m结构确认、MACD和量能支持、突破或交叉确认、波动延伸控制）。多空镜像。只用于研究，不进入现行 A 正式筛选，无阈值优化。MODEL_SELFTEST为规则单测。读取 BT_SUMMARY 统计及 BT_SYMBOL、BT_MISSING；组内比较 A、四周期同向基线和三个研究模型，区分样本数和后段留出表现。任何样本偏差与费用、滑点、资金费、强平等限制同V3.1；样本极少时不宣称胜率、效果或盈利。
+示例：
+```json
+{"mode":"model_backtest","bar":"4H","signal":"all","min_quote_volume":1000000,"volume_bar":"15m","hist_count":3,"deep_limit":0,"backtest_days":45,"symbols":["BTC-USDT-SWAP","ETH-USDT-SWAP","BCH-USDT-SWAP","HOME-USDT-SWAP","SOL-USDT-SWAP","ZEC-USDT-SWAP"],"request_id":"unique-per-request"}
+```

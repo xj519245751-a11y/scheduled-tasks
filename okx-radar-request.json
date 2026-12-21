@@ -1,17 +1,19 @@
 {
-  "mode": "multi_backtest",
+  "mode": "model_backtest",
   "bar": "4H",
   "signal": "all",
-  "min_quote_volume": 10000000,
+  "min_quote_volume": 1000000,
   "volume_bar": "15m",
   "hist_count": 3,
   "deep_limit": 0,
-  "backtest_days": 30,
+  "backtest_days": 45,
   "symbols": [
     "BTC-USDT-SWAP",
     "ETH-USDT-SWAP",
     "BCH-USDT-SWAP",
-    "HOME-USDT-SWAP"
+    "HOME-USDT-SWAP",
+    "SOL-USDT-SWAP",
+    "ZEC-USDT-SWAP"
   ],
-  "request_id": "v31-research-1797867113895"
+  "request_id": "v32-model-research-1797867508447"
 }
