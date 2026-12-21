@@ -21,7 +21,7 @@ def api(path,**params):
     url=BASE+path+"?"+urllib.parse.urlencode(params)
     for attempt in range(3):
         try:
-            req=urllib.request.Request(url,headers={"User-Agent":"Independent-OKX-Radar/2","Accept":"application/json"})
+            req=urllib.request.Request(url,headers={"User-Agent":"Independent-OKX-Radar/3","Accept":"application/json"})
             with urllib.request.urlopen(req,timeout=12) as res:
                 obj=json.load(res)
             if obj.get("code")!="0":
@@ -161,14 +161,194 @@ def selftest():
     assert not research_backtest(rows,"4H","top")["events"]
     print("SELFTEST PASS 9 assertions",flush=True)
 
+# V3 market-wide four-timeframe research. Legacy modes remain unchanged.
+V3_BARS = ("1D", "4H", "1H", "15m")
+V3_GROUPS = {"long": ("1D","4H"), "medium": ("4H","1H"), "short": ("1H","15m")}
+V3_RULE = "strict-v3.0"
+def category(i):
+    c=str(i.get("instCategory") or "")
+    return "crypto" if c=="1" else "non_crypto" if c in {"3","4","5","6"} else "unknown"
+
+def asof_rows(symbol,bar,cutoff):
+    rows=[r for r in candles(symbol,bar) if int(r[0])+PERIODS[bar]*60000<=cutoff]
+    if len(rows)<35: raise ValueError("insufficient confirmed candles at snapshot")
+    close=int(rows[-1][0])+PERIODS[bar]*60000
+    if cutoff-close>=PERIODS[bar]*60000+120000: raise ValueError("stale confirmed candles at snapshot")
+    return rows
+
+def v3_grade(details, horizon, direction):
+    """Conservative deterministic research grade; not a probability or trade signal."""
+    want="bullish" if direction=="up" else "bearish"
+    opposite="bearish" if direction=="up" else "bullish"
+    main=V3_GROUPS[horizon]
+    missing=[b for b in V3_BARS if b not in details or details[b].get("count",0)<200]
+    a={b:details.get(b,{}) for b in V3_BARS}
+    trends={b:a[b].get("trend","unknown") for b in V3_BARS}
+    relevant=any(trends[b]==want for b in main)
+    if not relevant:
+        return {"grade":"C","reasons":["no requested-direction structure in principal periods"]}
+    if missing:
+        return {"grade":"B","reasons":["missing or insufficient warm-up: "+",".join(missing)]}
+    reasons=[]
+    if any(trends[b]!=want for b in main): reasons.append("principal periods not aligned")
+    # Require explicit 4H background for short, daily non-opposition for medium/short.
+    if horizon=="short" and trends["4H"]!=want: reasons.append("4H background not aligned")
+    if horizon in ("medium","short") and trends["1D"]==opposite: reasons.append("daily background opposes")
+    if horizon=="long" and trends["1H"]!=want: reasons.append("1H not aligned")
+    if horizon=="medium" and trends["1D"]=="mixed": reasons.append("daily background unresolved")
+    if horizon=="short" and trends["1D"]=="mixed": reasons.append("daily background unresolved")
+    if trends["15m"]!=want: reasons.append("15m trigger structure not aligned")
+    if any(trends[b]==opposite for b in V3_BARS): reasons.append("opposing timeframe")
+    for b in set(main+("15m",)):
+        h=a[b].get("histogram_x2",[])
+        if not h or (h[-1]<=0 if direction=="up" else h[-1]>=0): reasons.append(b+" MACD does not support direction")
+        if a[b].get("top" if direction=="up" else "bottom"): reasons.append(b+" opposing divergence")
+    trigger=a["15m"]
+    ratio=trigger.get("quote_volume_ratio_to_prior20_median")
+    if not trigger.get("breakout_up" if direction=="up" else "breakout_down") or ratio is None or ratio<1.2:
+        reasons.append("no confirmed 15m breakout with relative notional >=1.2")
+    atr=trigger.get("atr14",0)
+    level=trigger.get("resistance_20" if direction=="up" else "support_20")
+    close=trigger.get("close")
+    if not atr or not level or close is None or abs(close-level)>1.5*atr: reasons.append("trigger risk/extension unresolved")
+    return {"grade":"B" if reasons else "A","reasons":sorted(set(reasons)),
+            "trigger_level":level,"opposite_range_level":trigger.get("support_20" if direction=="up" else "resistance_20"),
+            "trigger_close_utc":trigger.get("confirmed_close_utc"),"relative_notional":ratio,
+            "note":"research watch only; range levels are not orders or guaranteed stops"}
+
+def v3_selftest():
+    assert category({"instCategory":"1"})=="crypto"
+    assert category({"instCategory":"3"})=="non_crypto"
+    assert category({})=="unknown"
+    def fixture(trend):
+        up=trend=="bullish"
+        return {"trend":trend,"count":249,"histogram_x2":[1.0,2.0] if up else [-1.0,-2.0],
+                "breakout_up":up,"breakout_down":not up,"quote_volume_ratio_to_prior20_median":1.5,
+                "atr14":2.0,"close":101 if up else 99,"support_20":100 if not up else 95,"resistance_20":100 if up else 105}
+    bull={b:fixture("bullish") for b in V3_BARS}
+    bear={b:fixture("bearish") for b in V3_BARS}
+    assert all(v3_grade(bull,h,"up")["grade"]=="A" for h in V3_GROUPS)
+    assert all(v3_grade(bear,h,"down")["grade"]=="A" for h in V3_GROUPS)
+    assert v3_grade(bull,"short","down")["grade"]=="C"
+    conflict={**bull,"15m":fixture("bearish")}
+    assert v3_grade(conflict,"long","up")["grade"]=="B"
+    assert v3_grade(conflict,"short","down")["grade"]=="B"
+    assert v3_grade({b:v for b,v in bull.items() if b!="1D"},"short","up")["grade"]=="B"
+    weak={**bull,"15m":{**bull["15m"],"quote_volume_ratio_to_prior20_median":0.8}}
+    assert v3_grade(weak,"long","up")["grade"]=="B"
+    caution={**bear,"4H":{**bear["4H"],"bottom":True}}
+    assert v3_grade(caution,"long","down")["grade"]=="B"
+    no_trigger={**bear,"15m":{**bear["15m"],"breakout_down":False}}
+    assert v3_grade(no_trigger,"short","down")["grade"]=="B"
+    print("V3_SELFTEST PASS 12 assertions",flush=True)
+
+def optional_data(symbol, oi_map):
+    row=oi_map.get(symbol)
+    oi={k:row.get(k) for k in ("oi","oiCcy","oiUsd","ts")} if row else None
+    try:
+        funding=api("public/funding-rate",instId=symbol)
+        f=funding[0] if funding else {}
+        rate={k:f.get(k) for k in ("fundingRate","fundingTime","nextFundingTime","ts","settState")} if f.get("fundingRate") not in (None,"") else None
+        return {"open_interest":oi,"funding":rate,"funding_error":None if rate else "missing rate"}
+    except Exception as e:
+        return {"open_interest":oi,"funding":None,"funding_error":str(e)}
+
+def run_v3(cfg):
+    v3_selftest()
+    cutoff=int(time.time()*1000)
+    instruments=api("public/instruments",instType="SWAP")
+    live={i["instId"]:i for i in instruments if i.get("settleCcy")=="USDT" and i.get("state")=="live" and i["instId"].endswith("-USDT-SWAP")}
+    tickers={t["instId"]:t for t in api("market/tickers",instType="SWAP") if t["instId"] in live}
+    targets=sorted(set(cfg["symbols"]) if cfg["symbols"] else live)
+    states={s:category(live.get(s,{})) for s in targets}
+    # Official positive crypto classification only. Missing category is unknown, never guessed.
+    unknown=[s for s in targets if states[s]=="unknown"]
+    excluded=[s for s in targets if states[s]=="non_crypto"]
+    # Optional official GLP categories may resolve explicitly B-Crypto or B-TradFi only.
+    if unknown:
+        try:
+            pair_types={i["instId"]:i.get("pairType") for i in api("public/mm-instrument-types",instType="SWAP")}
+            for s in unknown:
+                if pair_types.get(s)=="B-Crypto": states[s]="crypto"
+                if pair_types.get(s)=="B-TradFi": states[s]="non_crypto"
+        except Exception as e: print("V3_CATEGORY_FALLBACK_UNAVAILABLE",str(e),flush=True)
+    unknown=[s for s in targets if states[s]=="unknown"]
+    excluded=[s for s in targets if states[s]=="non_crypto"]
+    crypto=[s for s in targets if states[s]=="crypto"]
+    print("V3_UNIVERSE",json.dumps({"live":len(live),"target":len(targets),"crypto":len(crypto),"non_crypto":len(excluded),"unknown":len(unknown),"snapshot_utc":utc(cutoff)}),flush=True)
+    def stage1(s):
+        try:
+            if s not in tickers: raise ValueError("active ticker missing")
+            r=asof_rows(s,"15m",cutoff); v=volume24(r,"15m")
+            return s,(r,v),None
+        except Exception as e: return s,None,str(e)
+    def batches(fn,seq):
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            for i in range(0,len(seq),4):
+                yield from pool.map(fn,seq[i:i+4])
+                time.sleep(0.55)
+    eligible=[]; errors=[]; below=0
+    for s,result,error in batches(stage1,crypto):
+        if error: errors.append({"instId":s,"phase":"volume","error":error})
+        elif result[1]["quote_usdt"]>=float(cfg["min_quote_volume"]): eligible.append((s,result))
+        else: below+=1
+    print("V3_VOLUME",json.dumps({"eligible":len(eligible),"below":below,"missing":len(errors)}),flush=True)
+    oi_map={}; oi_error=None
+    try: oi_map={r["instId"]:r for r in api("public/open-interest",instType="SWAP")}
+    except Exception as e: oi_error=str(e)
+    def stage2(item):
+        s,(rows,v)=item
+        details={}; detail_errors={}
+        for b in V3_BARS:
+            try: details[b]=indicator(rows if b=="15m" else asof_rows(s,b,cutoff),b)
+            except Exception as e: detail_errors[b]=str(e)
+            time.sleep(.15)
+        t=tickers[s]
+        groups={h+"_"+d:v3_grade(details,h,d) for h in V3_GROUPS for d in ("up","down")}
+        optional=optional_data(s,oi_map)
+        return s,{"instId":s,"last":t["last"],"ticker_utc":utc(t["ts"]),"volume24":v,
+                  "multi_timeframe":details,"detail_errors":detail_errors,"groups":groups,
+                  "derivatives_context":optional},None
+    records=[]
+    for s,a,e in batches(stage2,eligible):
+        records.append(a)
+        if a["detail_errors"]: errors.append({"instId":s,"phase":"detail","error":a["detail_errors"]})
+    groups={h+"_"+d:{"A":[],"B":[],"C":[]} for h in V3_GROUPS for d in ("up","down")}
+    for a in records:
+        for g,v in a["groups"].items(): groups[g][v["grade"]].append(a["instId"])
+    counts={g:{k:len(v) for k,v in x.items()} for g,x in groups.items()}
+    full=sum(len(a["multi_timeframe"])==4 for a in records)
+    warmed=sum(len(a["multi_timeframe"])==4 and all(b["count"]>=200 for b in a["multi_timeframe"].values()) for a in records)
+    summary={"engine":"V3","rule":V3_RULE,"source":BASE,"config":cfg,"snapshot_utc":utc(cutoff),
+       "finished_utc":dt.datetime.now(dt.timezone.utc).isoformat(),"live_contracts":len(live),"ticker_count":len(tickers),
+       "target_count":len(targets),"crypto_count":len(crypto),"excluded_non_crypto":len(excluded),"unknown_category":len(unknown),
+       "volume_eligible":len(eligible),"volume_below":below,"volume_missing":sum(e["phase"]=="volume" for e in errors),
+       "four_period_complete":full,"four_period_warmed":warmed,"detail_missing":len(records)-full,
+       "funding_available":sum(a["derivatives_context"]["funding"] is not None for a in records),
+       "open_interest_available":sum(a["derivatives_context"]["open_interest"] is not None for a in records),
+       "open_interest_error":oi_error,"groups":counts,"classification_limit":"A/B/C are rule grades, not probabilities; derivatives data contextual only; no trading or strategy validation"}
+    report={**summary,"records":records,"groups_symbols":groups,"errors":errors,"excluded":excluded,"unknown":unknown}
+    Path("radar-result.json").write_text(json.dumps(report,ensure_ascii=False,indent=2,allow_nan=False))
+    print("V3_SUMMARY",json.dumps(summary),flush=True)
+    for a in records:
+        print("V3_RESULT",json.dumps(a,allow_nan=False),flush=True)
+    for e in errors: print("V3_MISSING",json.dumps(e),flush=True)
+    print("V3_EXCLUDED",json.dumps({"non_crypto":excluded,"unknown":unknown}),flush=True)
+    if not crypto: raise SystemExit("No confirmed crypto category records; cannot claim full coverage")
+    if crypto and len(eligible)==0 and below==0: raise SystemExit("No usable volume records")
+
+
 def main():
     selftest()
     cfg=DEFAULTS.copy()
     p=Path("okx-radar-request.json")
     if p.exists(): cfg.update(json.loads(p.read_text()))
-    if cfg["bar"] not in PERIODS or cfg["signal"] not in SIGNALS or cfg["mode"] not in {"scan","deep","train","backtest"} or cfg["volume_bar"] not in {"4H","15m"}: raise ValueError("invalid query")
+    if cfg["bar"] not in PERIODS or cfg["signal"] not in SIGNALS or cfg["mode"] not in {"scan","deep","train","backtest","multi"} or cfg["volume_bar"] not in {"4H","15m"}: raise ValueError("invalid query")
     if not isinstance(cfg["symbols"],list) or not 2<=int(cfg["hist_count"])<=10 or not 0<=int(cfg["deep_limit"])<=20: raise ValueError("invalid query limits")
     if not math.isfinite(float(cfg["min_quote_volume"])) or float(cfg["min_quote_volume"])<0: raise ValueError("invalid volume threshold")
+    if cfg["mode"]=="multi":
+        run_v3(cfg)
+        return
     instruments=api("public/instruments",instType="SWAP")
     live={i["instId"] for i in instruments if i.get("settleCcy")=="USDT" and i.get("state")=="live" and i["instId"].endswith("-USDT-SWAP")}
     tickers={t["instId"]:t for t in api("market/tickers",instType="SWAP") if t["instId"] in live}

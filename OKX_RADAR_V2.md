@@ -28,3 +28,12 @@ signal 支持 all, top, bottom, gold, dead, red, green, red_shrinking, green_shr
 - 最近250根K线历史样本有限，回测无费用、滑点、资金费模拟，不用于宣称盈利或胜率保证。背离为规则化候选而非统一市场定义。
 - 深度分析缺失标记，不推断为没有信号。全市场查询非逐笔实时推送，有排队和扫描延迟。
 - 交易心理、纪律、复盘反馈由ChatGPT对话执行；此程序只提供市场证据。
+
+## V3 全市场四周期联合筛选（兼容 V2）
+新增 mode=multi。使用官方 instCategory=1 筛选数字货币；3/4/5/6 排除，缺失分类仅以明确 B-Crypto/B-TradFi 辅助，其他未知排除并报告。先逐币读取15m已确认K线，按完整24h报价币成交额过滤，再对所有达标者计算1D/4H/1H/15m，不使用成交额前20限制。固定查询开始时点，未确认和超出快照的K线不进入计算。多期样本不足、异常或缺失明确报告。可用 symbols 限定合约。
+六组 long_up/down, medium_up/down, short_up/down 采用 A/B/C 规则研究标签，A要求主周期、背景、短线结构、MACD、15m收盘突破和相对成交额>=1.2、波动延伸控制及充分历史；B为待确认、C为当前不符。标签不是概率、买卖指令或收益保证。保留所有实际结果，摘要分组统计；无信号允许为零。资金费率和持仓量为官方公开数据快照、仅辅助背景，不代表增减趋势；缺失不伪造。原四模式保持不变。V3尚无组合策略回测、无定时或通知。
+示例：
+```json
+{"mode":"multi","bar":"4H","signal":"all","min_quote_volume":10000000,"volume_bar":"15m","hist_count":3,"deep_limit":0,"symbols":[],"request_id":"unique-per-request"}
+```
+读取 V3_SUMMARY/V3_RESULT/V3_MISSING/V3_EXCLUDED 以及完整 radar-result.json。V3_SELFTEST 为规则单测，不代表盈利能力。

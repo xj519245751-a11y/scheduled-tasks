@@ -1,18 +1,11 @@
 {
-  "mode": "deep",
+  "mode": "multi",
   "bar": "4H",
   "signal": "all",
   "min_quote_volume": 10000000,
   "volume_bar": "15m",
   "hist_count": 3,
   "deep_limit": 0,
-  "symbols": [
-    "NEAR-USDT-SWAP",
-    "TRUMP-USDT-SWAP",
-    "PIEVERSE-USDT-SWAP",
-    "USELESS-USDT-SWAP",
-    "VVV-USDT-SWAP",
-    "BCH-USDT-SWAP"
-  ],
-  "request_id": "strict-v11-focused-1797866508142"
+  "symbols": [],
+  "request_id": "v3-acceptance-1797866787069"
 }
