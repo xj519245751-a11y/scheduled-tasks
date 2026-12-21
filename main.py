@@ -98,10 +98,23 @@ def send_wechat_notification(title, content):
         "desp": content
     }
     try:
-        requests.post(url, data=data, timeout=10)
-        print("微信推送已发送！")
+        response = requests.post(url, data=data, timeout=10)
+        response.raise_for_status()
+        try:
+            payload = response.json()
+        except ValueError:
+            print(f"微信推送接口返回非 JSON 响应（HTTP {response.status_code}）")
+            raise RuntimeError("ServerChan returned an invalid response")
+        # ServerChan Turbo reports code == 0 only when its API accepts a push.
+        code = payload.get("code")
+        if code != 0:
+            message = str(payload.get("message") or payload.get("msg") or "unknown error")
+            print(f"微信推送接口拒绝请求：code={code}, message={message[:200]}")
+            raise RuntimeError(f"ServerChan API rejected push (code={code})")
+        print("Server酱接口已接受推送（code=0）；微信最终送达仍需在客户端确认。")
     except Exception as e:
-        print(f"微信推送失败: {e}")
+        print(f"微信推送失败：{type(e).__name__}: {e}")
+        raise
 
 # ================= 主程序 =================
 def main():
