@@ -338,14 +338,168 @@ def run_v3(cfg):
     if crypto and len(eligible)==0 and below==0: raise SystemExit("No usable volume records")
 
 
+# V3.1 point-in-time combined-rule evaluation; no trades or return guarantees.
+BT_HOURS = {"long":72,"medium":24,"short":6}
+BT_GROUPS = tuple(h+"_"+d for h in BT_HOURS for d in ("up","down"))
+def historical_rows(symbol,bar,begin,end):
+    width=PERIODS[bar]*60000
+    cursor=end+1
+    data={}
+    max_pages=math.ceil((end-begin)/width/100)+10
+    for _ in range(max_pages):
+        raw=api("market/history-candles",instId=symbol,bar=bar,after=str(cursor),limit=100)
+        if not raw: break
+        stamps=[int(r[0]) for r in raw if len(r)>=9]
+        if not stamps or min(stamps)>=cursor: raise ValueError("history pagination failed to advance")
+        for r in raw:
+            if len(r)<9 or r[8]!="1": continue
+            t=int(r[0])
+            if t<begin or t+width>end: continue
+            vals=list(map(float,r[1:8]))
+            if not all(math.isfinite(x) for x in vals) or min(vals[:4])<=0 or vals[1]<max(vals[0],vals[2],vals[3]) or vals[2]>min(vals[0],vals[3]) or min(vals[4:])<0:
+                raise ValueError("invalid historical candle")
+            if t in data and data[t]!=r: raise ValueError("conflicting duplicate historical candles")
+            data[t]=r
+        cursor=min(stamps)
+        if cursor<=begin: break
+        time.sleep(.16)
+    else: raise ValueError("history pagination exhausted")
+    rows=[data[k] for k in sorted(data)]
+    if not rows: raise ValueError("no confirmed historical candles")
+    if any(int(b[0])-int(a[0])!=width for a,b in zip(rows,rows[1:])): raise ValueError("gap in historical confirmed candles")
+    if end-(int(rows[-1][0])+width)>=width+120000: raise ValueError("stale historical candles")
+    return rows
+
+def future_direction(rows,i,hours,direction):
+    # Signal on close of i. Reference next candle open; exit at chosen future candle close.
+    n=hours*4
+    forward=rows[i+1:i+n+1]
+    if len(forward)!=n: return None
+    ref=float(forward[0][1]); close=float(forward[-1][4])
+    direction_num=1 if direction=="up" else -1
+    high=max(float(r[2]) for r in forward); low=min(float(r[3]) for r in forward)
+    return {"reference_open":ref,"exit_close":close,"directional_return_pct":100*direction_num*(close/ref-1),
+        "max_favorable_pct":100*(high/ref-1) if direction_num==1 else 100*(1-low/ref),
+        "max_adverse_pct":100*(low/ref-1) if direction_num==1 else 100*(1-high/ref),
+        "reference_utc":utc(forward[0][0]),"exit_utc":utc(int(forward[-1][0])+900000)}
+
+def event_stats(events):
+    n=len(events)
+    if not n:return {"sample":0,"positive":0,"negative":0,"flat":0,"direction_accuracy":None,"median_directional_pct":None,"mean_directional_pct":None,"median_max_adverse_pct":None}
+    ret=[e["directional_return_pct"] for e in events]
+    return {"sample":n,"positive":sum(x>0 for x in ret),"negative":sum(x<0 for x in ret),"flat":sum(x==0 for x in ret),
+       "direction_accuracy":sum(x>0 for x in ret)/n,"median_directional_pct":statistics.median(ret),
+       "mean_directional_pct":statistics.mean(ret),"median_max_adverse_pct":statistics.median(e["max_adverse_pct"] for e in events)}
+
+def replay_multi(series,start,split,end,min_volume):
+    from bisect import bisect_right
+    bar_closes={b:[int(r[0])+PERIODS[b]*60000 for r in series[b]] for b in V3_BARS}
+    rows=series["15m"]
+    # Recalculate rolling 249-candle indicators only from bars closed by the simulated timestamp.
+    cache={b:{} for b in V3_BARS}
+    events={"strict_A":{g:[] for g in BT_GROUPS},"structure_baseline":{g:[] for g in BT_GROUPS}}
+    last_exit={}; eval_count=0; missing_history=0; below_volume=0
+    signal_counts={g:0 for g in BT_GROUPS}
+    base_counts={g:0 for g in BT_GROUPS}
+    for i,ts in enumerate(bar_closes["15m"]):
+        if not start<=ts<end: continue
+        indices={b:bisect_right(bar_closes[b],ts)-1 for b in V3_BARS}
+        if i<95 or any(j<199 for j in indices.values()): missing_history+=1; continue
+        if sum(float(r[7]) for r in rows[i-95:i+1])<min_volume: below_volume+=1; continue
+        details={}
+        for b,j in indices.items():
+            if j not in cache[b]:
+                cache[b][j]=indicator(series[b][max(0,j-248):j+1],b)
+            details[b]=cache[b][j]
+            assert bar_closes[b][j]<=ts
+        eval_count+=1
+        segment="earlier" if ts<split else "later_holdout"
+        for h,hours in BT_HOURS.items():
+            exit_ts=ts+hours*3600000
+            # Do not let an earlier event overlap the holdout or run past available data.
+            for d in ("up","down"):
+                g=h+"_"+d; want="bullish" if d=="up" else "bearish"
+                strict=v3_grade(details,h,d)["grade"]=="A"
+                baseline=all(details[b]["trend"]==want for b in V3_BARS)
+                if strict: signal_counts[g]+=1
+                if baseline: base_counts[g]+=1
+                if (segment=="earlier" and exit_ts>split) or exit_ts>bar_closes["15m"][-1]: continue
+                for strategy,ok in (("strict_A",strict),("structure_baseline",baseline)):
+                    # One open observation per strategy, horizon and symbol, regardless of direction.
+                    key=(strategy,h,segment)
+                    if not ok or ts<last_exit.get(key,0): continue
+                    e=future_direction(rows,i,hours,d)
+                    if e is None: continue
+                    event={**e,"signal_close_utc":utc(ts),"segment":segment,"direction":d,"horizon_hours":hours,
+                       "evidence_close_utc":{b:details[b]["confirmed_close_utc"] for b in V3_BARS}}
+                    events[strategy][g].append(event);last_exit[key]=exit_ts
+    return {"evaluated":eval_count,"missing_history":missing_history,"below_volume":below_volume,"raw_A_signals":signal_counts,"raw_baseline_signals":base_counts,"events":events}
+
+def bt_selftest():
+    test=[[str(i*900000),"100","102","99","101","1","1","100","1"] for i in range(30)]
+    e=future_direction(test,2,6,"up")
+    assert e["reference_utc"]==utc(3*900000) and e["exit_utc"]==utc(27*900000)
+    assert abs(e["directional_return_pct"]-1)<1e-8
+    assert future_direction(test,2,6,"down")["directional_return_pct"]<0
+    assert future_direction(test,10,6,"up") is None
+    assert event_stats([])["direction_accuracy"] is None
+    assert event_stats([e])["sample"]==1 and event_stats([e])["positive"]==1
+    from bisect import bisect_right
+    assert bisect_right([900000,1800000,2700000],1800000)-1==1
+    print("BT_SELFTEST PASS 7 assertions",flush=True)
+
+def run_multi_backtest(cfg):
+    v3_selftest();bt_selftest()
+    symbols=sorted(set(cfg["symbols"]))
+    if not 1<=len(symbols)<=6:raise ValueError("multi_backtest requires 1–6 named contracts")
+    days=int(cfg.get("backtest_days",30))
+    if not 14<=days<=60:raise ValueError("backtest_days 14–60")
+    cutoff=int(time.time()*1000)//900000*900000
+    day=86400000
+    # Common signal window ends 72h before the latest available close, to allow all horizons.
+    end=cutoff-3*day;start=end-days*day;split=start+int(days*2/3)*day
+    available={i["instId"]:i for i in api("public/instruments",instType="SWAP") if i.get("settleCcy")=="USDT" and i.get("state")=="live"}
+    records=[];errors=[]
+    for symbol in symbols:
+        try:
+            if category(available.get(symbol,{}))!="crypto":raise ValueError("not a verified currently active crypto perpetual")
+            series={b:historical_rows(symbol,b,start-250*PERIODS[b]*60000,cutoff) for b in V3_BARS}
+            result=replay_multi(series,start,split,end,float(cfg["min_quote_volume"]))
+            result["instId"]=symbol
+            result["history"]={b:{"count":len(r),"first_open_utc":utc(r[0][0]),"last_close_utc":utc(int(r[-1][0])+PERIODS[b]*60000)} for b,r in series.items()}
+            records.append(result)
+            print("BT_SYMBOL",json.dumps({k:v for k,v in result.items() if k!="events"}),flush=True)
+        except Exception as e:
+            errors.append({"instId":symbol,"error":str(e)})
+            print("BT_MISSING",json.dumps(errors[-1]),flush=True)
+    stats={}
+    for strategy in ("strict_A","structure_baseline"):
+        stats[strategy]={}
+        for g in BT_GROUPS:
+            es=[e for r in records for e in r["events"][strategy][g]]
+            stats[strategy][g]={"all":event_stats(es),"earlier":event_stats([e for e in es if e["segment"]=="earlier"]),
+                "later_holdout":event_stats([e for e in es if e["segment"]=="later_holdout"])}
+    summary={"engine":"V3.1","rule":V3_RULE,"source":BASE,"config":cfg,"signal_start_utc":utc(start),"holdout_start_utc":utc(split),
+       "signal_end_utc":utc(end),"history_cutoff_utc":utc(cutoff),"horizon_hours":BT_HOURS,"requested_symbols":symbols,
+       "successful_symbols":len(records),"failed_symbols":len(errors),"evaluated_windows":sum(r["evaluated"] for r in records),
+       "missing_history_windows":sum(r["missing_history"] for r in records),"below_volume_windows":sum(r["below_volume"] for r in records),
+       "statistics":stats,"limitations":"fixed current-active named cohort, survivorship/selection and market-regime bias; 249-bar rolling windows; no fees, slippage, funding, liquidation, fills, capital, or return simulation; overlapping cross-symbol events are correlated; direction statistics are not profit or probabilities; chronological holdout is not external validation; no tuned thresholds"}
+    Path("radar-result.json").write_text(json.dumps({**summary,"records":records,"errors":errors},ensure_ascii=False,indent=2,allow_nan=False))
+    print("BT_SUMMARY",json.dumps(summary,allow_nan=False),flush=True)
+    if not records: raise SystemExit("No usable historical cohort records")
+
+
 def main():
     selftest()
     cfg=DEFAULTS.copy()
     p=Path("okx-radar-request.json")
     if p.exists(): cfg.update(json.loads(p.read_text()))
-    if cfg["bar"] not in PERIODS or cfg["signal"] not in SIGNALS or cfg["mode"] not in {"scan","deep","train","backtest","multi"} or cfg["volume_bar"] not in {"4H","15m"}: raise ValueError("invalid query")
+    if cfg["bar"] not in PERIODS or cfg["signal"] not in SIGNALS or cfg["mode"] not in {"scan","deep","train","backtest","multi","multi_backtest"} or cfg["volume_bar"] not in {"4H","15m"}: raise ValueError("invalid query")
     if not isinstance(cfg["symbols"],list) or not 2<=int(cfg["hist_count"])<=10 or not 0<=int(cfg["deep_limit"])<=20: raise ValueError("invalid query limits")
     if not math.isfinite(float(cfg["min_quote_volume"])) or float(cfg["min_quote_volume"])<0: raise ValueError("invalid volume threshold")
+    if cfg["mode"]=="multi_backtest":
+        run_multi_backtest(cfg)
+        return
     if cfg["mode"]=="multi":
         run_v3(cfg)
         return

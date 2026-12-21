@@ -37,3 +37,10 @@ signal 支持 all, top, bottom, gold, dead, red, green, red_shrinking, green_shr
 {"mode":"multi","bar":"4H","signal":"all","min_quote_volume":10000000,"volume_bar":"15m","hist_count":3,"deep_limit":0,"symbols":[],"request_id":"unique-per-request"}
 ```
 读取 V3_SUMMARY/V3_RESULT/V3_MISSING/V3_EXCLUDED 以及完整 radar-result.json。V3_SELFTEST 为规则单测，不代表盈利能力。
+
+## V3.1 组合规则历史方向研究
+新增 mode=multi_backtest，明确传入1–6个当前官方确认的数字货币合约，backtest_days=14–60（默认30）。按官方 history-candles 向过去分页，校验重复、时间连续、已收盘及价格成交额。每个模拟15m收盘点只使用当时已确认的各周期最多249根K线，按当时最近96根15m报价额过滤；200根预热不足跳过。原 V3 A 规则固定不优化，同时输出四周期结构同向的简单基线；每合约、每时段、每策略同一观察期限不重复开观察。不模拟下单；下根开盘为参考，6h/24h/72h对应短中长，末根收盘评价正负方向及最大顺逆向波动。前2/3期间与后1/3留出期间分开统计，前段未到期的样本不跨边界。最近72小时不发新回测信号使全组有足够未来观测。样本为已选当前存续合约，有选择/幸存偏差；不含费用、滑点、实际资金费、强平、资本风险、撮合；非盈利回测，跨币事件相关，留出样本不是独立外部验证，样本0则准确率未知。BT_SUMMARY 为数量、覆盖、分组、分段统计，BT_SYMBOL 为历史覆盖及原始命中计数，BT_MISSING 为失败。
+示例：
+```json
+{"mode":"multi_backtest","bar":"4H","signal":"all","min_quote_volume":10000000,"volume_bar":"15m","hist_count":3,"deep_limit":0,"backtest_days":30,"symbols":["BTC-USDT-SWAP","ETH-USDT-SWAP","BCH-USDT-SWAP","HOME-USDT-SWAP"],"request_id":"unique-per-request"}
+```

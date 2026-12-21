@@ -1,11 +1,17 @@
 {
-  "mode": "multi",
+  "mode": "multi_backtest",
   "bar": "4H",
   "signal": "all",
   "min_quote_volume": 10000000,
   "volume_bar": "15m",
   "hist_count": 3,
   "deep_limit": 0,
-  "symbols": [],
-  "request_id": "v3-acceptance-1797866787069"
+  "backtest_days": 30,
+  "symbols": [
+    "BTC-USDT-SWAP",
+    "ETH-USDT-SWAP",
+    "BCH-USDT-SWAP",
+    "HOME-USDT-SWAP"
+  ],
+  "request_id": "v31-research-1797867113895"
 }
