@@ -1,19 +1,11 @@
 {
-  "mode": "model_backtest",
+  "mode": "multi",
   "bar": "4H",
   "signal": "all",
   "min_quote_volume": 1000000,
   "volume_bar": "15m",
   "hist_count": 3,
   "deep_limit": 0,
-  "backtest_days": 60,
-  "symbols": [
-    "BCH-USDT-SWAP",
-    "ZEC-USDT-SWAP",
-    "XRP-USDT-SWAP",
-    "ADA-USDT-SWAP",
-    "LINK-USDT-SWAP",
-    "DOGE-USDT-SWAP"
-  ],
-  "request_id": "three-model-expanded-cohort-1797869503594"
+  "symbols": [],
+  "request_id": "auto-watch-inline-acceptance-1797870051868"
 }
