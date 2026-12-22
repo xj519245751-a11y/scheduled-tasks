@@ -24,7 +24,12 @@ The preview reuses the notifier's existing ranking and message formatting but in
 
 - Verified earlier: [31/31 mocked offline tests](https://github.com/xj519245751-a11y/scheduled-tasks/actions/runs/51077294774) at commit `6ddfa72910ef7be03d59436b0a5f9657f4fcfad1`.
 - After that run, the ledger acceptance rollover guards and offline preview tests were added. **The current source revision is not yet validated by a new test run.**
-- The current offline suite contains 26 ledger tests, 7 identity tests and 4 preview tests: **37 authored cases**, subject to test discovery and actual execution.
+- The current offline suite contains 26 ledger tests, 7 identity tests, 6 preview tests and 5 framework-contract tests: **44 authored cases**, subject to test discovery and actual execution.
 - No scheduled scanning, automatic trading, live ledger repository, new credential or live notification was enabled by this framework update.
 - The existing cache-based daily budget is best-effort, not a strict global delivery cap. The durable ledger is not connected.
 - Production authorization requires controlled scan/notification acceptance, strict budget design decision, credentials and explicit schedule approval.
+
+## Additional safety checks
+- Offline preview tests patch the actual URL-opening primitive (not merely the notifier send function), and check restoration of notifier state and scan-status environment after both success and failure.
+- Framework-contract tests check manual-only workflow triggers, read-only permissions, disabled trading/scheduling, ranking/timeframe configuration, and absence of direct notification/network code in the preview.
+- The 44-case current source revision has not been run; the 31-case baseline is the only independently verified offline result.
