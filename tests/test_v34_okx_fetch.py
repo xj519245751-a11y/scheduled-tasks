@@ -67,6 +67,33 @@ class FetchTests(unittest.TestCase):
                                  opener=lambda *_args, **_kw:
                                  Response({"code": "500", "data": []}))
 
+    def test_unconfirmed_candle_rejected(self):
+        unconfirmed = row(900000)
+        unconfirmed[8] = "0"
+        with self.assertRaises(ValueError):
+            fetch_frozen_history("BTC-USDT-SWAP", "15m", 900000,
+                                 pages=1, opener=lambda *_args, **_kw:
+                                 Response({"code": "0", "data": [unconfirmed]}))
+
+    def test_overlapping_identical_page_rows_accepted(self):
+        calls = []
+        def opener(url, timeout):
+            calls.append(url)
+            if len(calls) == 1:
+                return Response({"code": "0", "data": [row(1800000), row(900000)]})
+            return Response({"code": "0", "data": [row(900000), row(0)]})
+        data = fetch_frozen_history("BTC-USDT-SWAP", "15m", 900000,
+                                    pages=2, opener=opener)
+        self.assertEqual(len(data["candles"]), 3)
+
+    def test_malformed_cursor_rejected(self):
+        malformed = row(900000)
+        malformed[0] = "not-a-timestamp"
+        with self.assertRaises(ValueError):
+            fetch_frozen_history("BTC-USDT-SWAP", "15m", 900000,
+                                 pages=1, opener=lambda *_args, **_kw:
+                                 Response({"code": "0", "data": [malformed]}))
+
     def test_invalid_timeframe_rejected(self):
         with self.assertRaises(ValueError):
             fetch_frozen_history("BTC-USDT-SWAP", "1W", 604800000,
