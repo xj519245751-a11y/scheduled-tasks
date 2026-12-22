@@ -147,3 +147,11 @@ The ServerChan account quota may be shared with other jobs and cannot be guarant
 - [ ] **48-case revision not yet executed**; previous 46/46 PASS applies only to older commit. No workflow started and no WeChat notification sent.
 - [ ] Current cache-based 4/day budget is best-effort, not a strict guarantee; durable ledger integration requires explicit credential/repository authorization.
 - [ ] New manual notification workflow's cache dedup and audit statuses have not been verified by an actual current-workflow run.
+
+## VERIFIED 48/48 offline acceptance — 2026-12-22
+- [x] [GitHub Actions run 51085698669](https://github.com/xj519245751-a11y/scheduled-tasks/actions/runs/51085698669), job 157742205259, completed **success**.
+- [x] Verified actual logs: `OFFLINE_ONLY: network blocked; tests discovered: 48`; `Ran 48 tests in 0.015s`; `OFFLINE_RESULT: PASS tests= 48 failures= 0 errors= 0`.
+- [x] Synthetic preview accepted: `PREVIEW_ACCEPTANCE: PASS; sent=false`.
+- [x] Acceptance artifact uploaded: `okx-radar-offline-acceptance`, ID `17557942882`, 1602 bytes, not expired (7-day retention configured).
+- [ ] Cache-based notification dedup and audit are not yet runtime-verified for the current manual notification workflow; no ServerChan message sent by this offline run.
+- [ ] Strict durable ledger remains standalone; needs separate private ledger repo and dedicated token before live integration.
