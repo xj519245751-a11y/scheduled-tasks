@@ -1,0 +1,21 @@
+name: OKX Radar Ledger Offline Tests
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ledger-offline-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout radar framework
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compile isolated ledger files
+        run: python -m py_compile okx_radar_ledger.py okx_radar_ledger_identity.py test_okx_radar_ledger.py test_okx_radar_ledger_identity.py run_okx_radar_offline_tests.py
+      - name: Run network-blocked ledger tests
+        run: python run_okx_radar_offline_tests.py
