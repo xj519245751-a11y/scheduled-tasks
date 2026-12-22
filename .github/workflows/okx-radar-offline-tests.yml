@@ -32,6 +32,7 @@ jobs:
         with:
           name: okx-radar-offline-acceptance
           path: |
+            radar-offline-test-report.json
             radar-fixture.json
             radar-notification-preview.json
           if-no-files-found: warn
