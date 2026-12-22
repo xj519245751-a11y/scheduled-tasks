@@ -32,7 +32,7 @@ def fixture(trend):
 class V33FrozenBaseline(unittest.TestCase):
     def test_production_source_unchanged(self):
         raw = Path("okx_radar_engine.py").read_bytes()
-        blob = b"blob " + str(len(raw)).encode() + b"\\0" + raw
+        blob = b"blob " + str(len(raw)).encode() + bytes([0]) + raw
         self.assertEqual(hashlib.sha1(blob).hexdigest(), BASELINE_GIT_BLOB_SHA)
 
     def test_all_six_aligned_grades_a(self):
