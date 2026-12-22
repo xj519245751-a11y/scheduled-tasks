@@ -4,6 +4,9 @@ No GitHub API calls, OKX requests, or ServerChan delivery.
 """
 import json
 import unittest
+import datetime as dt
+import tempfile
+from unittest.mock import patch
 from pathlib import Path
 import okx_radar_notify as notifier
 
@@ -11,6 +14,34 @@ ROOT = Path(__file__).resolve().parent
 
 
 class FrameworkContractTests(unittest.TestCase):
+    def test_notification_preparation_rejects_stale_snapshot(self):
+        with tempfile.TemporaryDirectory() as folder:
+            result = Path(folder) / "radar-result.json"
+            stale = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=1)).isoformat()
+            result.write_text(json.dumps({
+                "engine": "V3.3",
+                "rule": "strict-v3.3-liquidity",
+                "config": {"mode": "multi"},
+                "snapshot_utc": stale,
+            }), encoding="utf-8")
+            with patch.object(notifier, "RESULT", result):
+                with self.assertRaisesRegex(RuntimeError, "Stale"):
+                    notifier.prepare()
+
+    def test_notification_preparation_rejects_future_snapshot(self):
+        with tempfile.TemporaryDirectory() as folder:
+            result = Path(folder) / "radar-result.json"
+            future = (dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=1)).isoformat()
+            result.write_text(json.dumps({
+                "engine": "V3.3",
+                "rule": "strict-v3.3-liquidity",
+                "config": {"mode": "multi"},
+                "snapshot_utc": future,
+            }), encoding="utf-8")
+            with patch.object(notifier, "RESULT", result):
+                with self.assertRaisesRegex(RuntimeError, "future"):
+                    notifier.prepare()
+
     def test_schedule_disabled_and_trading_disabled(self):
         cfg = notifier.load_config()
         self.assertIs(cfg["schedule"]["enabled"], False)
