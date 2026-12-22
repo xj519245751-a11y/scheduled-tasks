@@ -131,6 +131,10 @@ def require_current_day(day):
 
 
 def execute(action, day, identity, run_id, repository, branch, token):
+    # Enforce the action allowlist in the callable API as well as argparse.
+    # Unknown actions must not fall through to the acceptance path.
+    if action not in ("reserve", "accept"):
+        raise LedgerError("Unsupported ledger action")
     if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository):
         raise LedgerError("Invalid repository")
     if not re.fullmatch(r"[A-Za-z0-9_./-]+", branch) or ".." in branch:
