@@ -22,6 +22,7 @@ on:
       - 'tests/test_v34_pipeline.py'
       - 'tests/test_v34_asof_contract.py'
       - 'tests/test_v34_collection_audit.py'
+      - 'tests/test_v34_readiness.py'
       - '.github/workflows/v34-shadow-tests.yml'
   workflow_dispatch:
 permissions:
@@ -35,7 +36,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Compile isolated modules
-        run: python -m py_compile v34_research/scan_health.py v34_research/divergence_timing.py v34_research/event_ledger.py v34_research/replay.py v34_research/fixture_loader.py v34_research/provenance.py v34_research/okx_history.py v34_research/warmup_replay.py v34_research/timeframe_contract.py v34_research/history_pages.py v34_research/okx_fetch.py v34_research/history_audit.py v34_research/research_report.py v34_research/report_store.py v34_research/research_receipt.py v34_research/pipeline.py v34_research/asof_contract.py v34_research/collection_audit.py
+        run: python -m py_compile v34_research/scan_health.py v34_research/divergence_timing.py v34_research/event_ledger.py v34_research/replay.py v34_research/fixture_loader.py v34_research/provenance.py v34_research/okx_history.py v34_research/warmup_replay.py v34_research/timeframe_contract.py v34_research/history_pages.py v34_research/okx_fetch.py v34_research/history_audit.py v34_research/research_report.py v34_research/report_store.py v34_research/research_receipt.py v34_research/pipeline.py v34_research/asof_contract.py v34_research/collection_audit.py v34_research/readiness.py
       - name: Run offline unit tests
         run: |
           python -m unittest discover -s tests -p 'test_v34_shadow.py' -v
@@ -56,3 +57,4 @@ jobs:
           python -m unittest discover -s tests -p 'test_v34_pipeline.py' -v
           python -m unittest discover -s tests -p 'test_v34_asof_contract.py' -v
           python -m unittest discover -s tests -p 'test_v34_collection_audit.py' -v
+          python -m unittest discover -s tests -p 'test_v34_readiness.py' -v
