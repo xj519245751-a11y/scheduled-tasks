@@ -50,9 +50,41 @@ jobs:
           path: notifier
           persist-credentials: false
 
-      - name: Notify through ServerChan
+      - name: Prepare notification window
         if: always()
+        id: prepare
+        env:
+          RADAR_SCAN_STATUS: ${{ steps.scan.outcome }}
+        run: python notifier/okx_radar_notify.py --prepare
+
+      - name: Restore notification receipt
+        if: steps.prepare.outcome == 'success'
+        id: receipt
+        uses: actions/cache/restore@v4
+        with:
+          path: .radar-notify-marker
+          key: okx-radar-notify-v1-${{ hashFiles('.radar-notify-key') }}
+          lookup-only: true
+
+      - name: Notify through ServerChan
+        if: steps.prepare.outcome == 'success' && steps.receipt.outputs.cache-hit != 'true'
+        id: notify
         env:
           SERVERCHAN_KEY: ${{ secrets.SERVERCHAN_KEY }}
           RADAR_SCAN_STATUS: ${{ steps.scan.outcome }}
-        run: python notifier/okx_radar_notify.py
+        run: python notifier/okx_radar_notify.py --send
+
+      - name: Record successful notification
+        if: steps.notify.outcome == 'success'
+        run: echo "accepted" > .radar-notify-marker
+
+      - name: Persist notification receipt
+        if: steps.notify.outcome == 'success'
+        uses: actions/cache/save@v4
+        with:
+          path: .radar-notify-marker
+          key: okx-radar-notify-v1-${{ hashFiles('.radar-notify-key') }}
+
+      - name: Log suppressed repeat
+        if: steps.receipt.outputs.cache-hit == 'true'
+        run: echo "NOTIFICATION_SUPPRESSED duplicate window"
