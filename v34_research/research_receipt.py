@@ -14,6 +14,8 @@ def build_research_receipt(fixture_path, fixture_manifest, report_path,
         raise ValueError("fixture provenance verification failed")
     report = load_research_report(report_path, report_sha256)
     fixture = json.loads(Path(fixture_path).read_bytes())
+    if report.get("fixture_sha256") is not None and report["fixture_sha256"] != fixture_manifest["sha256"]:
+        raise ValueError("report fixture fingerprint mismatch")
     if fixture.get("symbol") != report.get("symbol"):
         raise ValueError("fixture/report symbol mismatch")
     if fixture.get("timeframe") != report.get("timeframe"):
@@ -25,6 +27,8 @@ def build_research_receipt(fixture_path, fixture_manifest, report_path,
         "symbol": fixture["symbol"],
         "timeframe": fixture["timeframe"],
         "source_declared": fixture_manifest["source"],
+        "asof_ms": report.get("asof_ms"),
+        "warmup_bars": report.get("warmup_bars"),
         "research_only": True,
     }
 
