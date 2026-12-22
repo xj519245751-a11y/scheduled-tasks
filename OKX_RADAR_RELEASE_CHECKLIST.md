@@ -85,3 +85,15 @@ The ServerChan account quota may be shared with other jobs and cannot be guarant
 - Added two mocked tests: rollover before acceptance write leaves reservation unchanged; rollover after acceptance readback fails closed even though acceptance may have persisted.
 - Baseline 31/31 pass applies only to earlier commit `6ddfa72910ef7be03d59436b0a5f9657f4fcfad1`. The current 33-test source has **not yet been executed**. Do not mark the current revision validated until a new offline-only run is inspected.
 - No production ledger integration, credentials, scheduled scanning, or notification sending enabled.
+
+## Current executable framework additions — 2026-12-22
+- [x] Created `okx_radar_preview.py` for JSON digest preview using existing notifier formatting without ServerChan calls.
+- [x] Added four offline preview tests: ranked JSON output, missing source, source-overwrite rejection, invalid engine rejection.
+- [x] Added preview tests and Python compilation to the **manual-only** offline workflow; no new run triggered.
+- [x] Published `OKX_RADAR_RUNBOOK.md` defining execution modes, JSON output contracts, safety boundaries, and source-of-truth links.
+- [x] Added acceptance-side UTC rollover guards and two mocked tests after the verified 31-test baseline.
+- [ ] **Re-run current 37-case offline suite and inspect logs**. Previous run 51077294774 verified 31 cases at an older commit only.
+- [ ] Validate an actual existing `radar-result.json` through offline preview, then inspect output; synthetic fixture tests alone do not prove compatibility with every real report.
+- [ ] Perform separately authorized controlled notification/cache acceptance; no send was triggered in this development phase.
+- [ ] Approve separate ledger repository and scoped token before any live durable-state integration.
+- [ ] Decide strict daily notification budget and schedule before enabling periodic scanning.
