@@ -108,3 +108,10 @@ The ServerChan account quota may be shared with other jobs and cannot be guarant
 - [x] Corrected callable `execute()` to reject unknown action values before any GitHub API call; only `reserve` and `accept` are supported.
 - [x] Added two mocked tests to check no API access and no mutation of an existing reservation for invalid actions.
 - [ ] **46 authored offline cases require a new verified run**. Do not treat authored tests or a successful GitHub commit as runtime evidence.
+
+## Acceptance evidence package (implemented, not yet run)
+- [x] Manual-only offline workflow now uploads `okx-radar-offline-acceptance` (7-day retention), including `radar-offline-test-report.json`, synthetic `radar-fixture.json`, and `radar-notification-preview.json` when produced.
+- [x] Offline runner records expected/executed/failure/error/skipped counts and a machine-readable pass flag; skipped cases prevent a passing status.
+- [x] Synthetic preview is asserted to contain the fixture symbol and `sent=false`; it does not scan OKX or call ServerChan.
+- [ ] Execute current 46-case suite via an explicitly authorized offline-only workflow and verify artifact contents and run logs. **No new workflow was started as part of this update.**
+- [ ] Inspect preview generated from an actual saved radar result separately; synthetic fixture is not real-market acceptance evidence.
