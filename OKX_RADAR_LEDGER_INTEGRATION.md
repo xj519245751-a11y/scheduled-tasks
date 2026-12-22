@@ -11,7 +11,7 @@ Status: PROPOSED / NOT ACTIVATED. The existing manual workflow remains unchanged
 
 ## Planned execution sequence
 1. Scan V3.3 and preserve `radar-result.json` regardless of notification outcome.
-2. Prepare and validate the result. Produce a **plain identity** and UTC day for the ledger in addition to the existing hashed cache key. The plain identity must be derived from the exact validated snapshot, not recomputed from wall-clock time in a later step.
+2. Prepare and validate the result. Standalone bridge `okx_radar_ledger_identity.py` now derives a **plain identity**, UTC day, and legacy-compatible hashed key. It is not yet invoked by the workflow. The identity must come from the validated snapshot, not be recomputed in a later step.
 3. Validate that the selected ledger day is the current UTC day. If a scan crosses midnight or a snapshot is stale, **suppress and audit**, rather than silently switching days or sending.
 4. With authorized scoped credentials, call `okx_radar_ledger.py reserve --day ... --identity ...`. Only exact output `reserved` permits sending. All errors, conflicts, duplicates and exhausted budgets must block the send.
 5. Call the **existing** `okx_radar_notify.py --send` using the existing `SERVERCHAN_KEY`. No second send on ambiguous timeout.
@@ -39,3 +39,8 @@ Status: PROPOSED / NOT ACTIVATED. The existing manual workflow remains unchanged
 
 ## Current state
 This document defines the migration contract only. The standalone ledger program exists, but the manual workflow still uses best-effort GitHub Actions Cache receipts and has `contents: read`. No durable ledger token, branch, state file, or workflow integration is active.
+
+## Identity bridge implementation
+- `okx_radar_ledger_identity.py` is standalone and fails closed on stale, future, or cross-window snapshots.
+- `test_okx_radar_ledger_identity.py` adds seven offline test cases; tests have been authored but **not run**.
+- The current notifier's cache preparation is unchanged. The new freshness restriction applies only if the ledger bridge is explicitly integrated later.
