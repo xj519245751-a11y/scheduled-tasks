@@ -22,6 +22,8 @@ class LedgerTests(unittest.TestCase):
         self.storage = None
 
     def fake_api(self, method, url, token, payload=None):
+        if method == "GET" and url.rstrip("/") == "https://api.github.com/repos/" + self.repo:
+            return 200, {"default_branch": "main"}
         if method == "GET" and "/branches/" in url:
             return 200, {"name": self.branch}
         if method == "GET":
@@ -93,6 +95,21 @@ class LedgerTests(unittest.TestCase):
             self.execute("reserve")
             with self.assertRaises(ledger.LedgerError):
                 self.execute("accept", run_id="456")
+
+    def test_reject_renamed_default_branch(self):
+        def custom_api(method, url, token, payload=None):
+            if method == "GET" and url.rstrip("/") == "https://api.github.com/repos/" + self.repo:
+                return 200, {"default_branch": self.branch}
+            return self.fake_api(method, url, token, payload)
+        with patch.object(ledger, "api", side_effect=custom_api):
+            with self.assertRaises(ledger.LedgerError):
+                self.execute("reserve")
+            self.assertIsNone(self.storage)
+
+    def test_repository_preflight_failure(self):
+        with patch.object(ledger, "api", return_value=(403, None)):
+            with self.assertRaises(ledger.LedgerError):
+                self.execute("reserve")
 
     def test_reject_main_branch_without_network(self):
         with patch.object(ledger, "api", side_effect=AssertionError("network must not be used")):
