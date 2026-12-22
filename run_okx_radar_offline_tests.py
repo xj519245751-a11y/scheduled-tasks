@@ -1,9 +1,9 @@
-"""Run only OKX radar ledger unit tests with outbound networking blocked.
+"""Run isolated OKX radar ledger, preview and contract tests with networking blocked.
 
 Usage from repository root:
     python run_okx_radar_offline_tests.py
 
-Does not import or execute the OKX scanner, notifier or workflow.
+Does not execute the OKX scanner, send notifications or start workflows.\nThe preview tests import the notifier only for offline message formatting.
 No credentials required. Exits nonzero on any failure.
 """
 import os
