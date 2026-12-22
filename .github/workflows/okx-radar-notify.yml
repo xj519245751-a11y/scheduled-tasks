@@ -1,0 +1,58 @@
+name: OKX Radar - Manual Notification Test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: okx-radar-manual-notify
+  cancel-in-progress: false
+
+jobs:
+  radar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout independent radar
+        uses: actions/checkout@v4
+        with:
+          ref: okx-radar-validation
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Compile independent radar
+        run: python -m py_compile okx_radar_engine.py
+
+      - name: Run independent radar
+        id: scan
+        run: python -u okx_radar_engine.py
+
+      - name: Preserve radar result
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: okx-radar-manual-result
+          path: radar-result.json
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Checkout isolated notifier
+        if: always()
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          path: notifier
+          persist-credentials: false
+
+      - name: Notify through ServerChan
+        if: always()
+        env:
+          SERVERCHAN_KEY: ${{ secrets.SERVERCHAN_KEY }}
+          RADAR_SCAN_STATUS: ${{ steps.scan.outcome }}
+        run: python notifier/okx_radar_notify.py
