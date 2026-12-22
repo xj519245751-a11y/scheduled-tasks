@@ -55,3 +55,9 @@ The ServerChan account quota may be shared with other jobs and cannot be guarant
 - Manual acceptance: user-authorized `workflow_dispatch`, no automatic scheduling.
 - Scheduled research: only after explicit user approval, acceptance tests, and quota decision.
 - Automatic trading: permanently outside this project scope.
+
+## Additional offline corruption cases (authored; not run)
+- [ ] Reject invalid base64 GitHub Contents payload before any write.
+- [ ] Reject duplicate identities already present in ledger state.
+- [ ] Reject a ledger document with a mismatched UTC day.
+- [ ] Record actual unittest output separately before marking offline validation complete.
