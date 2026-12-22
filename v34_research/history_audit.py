@@ -13,6 +13,9 @@ def audit_history_fixture(fixture, min_bars=200):
     candles = fixture.get("candles")
     if not isinstance(candles, list) or not candles:
         raise ValueError("nonempty candles required")
+    if any(not isinstance(c, dict) or type(c.get("open_ms")) is not int
+           for c in candles):
+        raise ValueError("invalid candle timestamp structure")
     check_candle_continuity(
         [c["open_ms"] for c in candles],
         fixture["timeframe"], fixture["period_ms"],
