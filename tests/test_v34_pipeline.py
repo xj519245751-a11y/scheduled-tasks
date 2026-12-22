@@ -101,6 +101,21 @@ class PipelineTests(unittest.TestCase):
                                 requested_pages=2)
         self.assertFalse(self.report.exists())
 
+    def test_asof_after_retrieval_rejected_before_report(self):
+        self.source.write_text(json.dumps(fixture()))
+        with self.assertRaisesRegex(ValueError, "retrieval time"):
+            run_frozen_research(self.source, self.report,
+                                "1970-01-02T00:00:00Z",
+                                asof_ms=200 * 900000)
+        self.assertFalse(self.report.exists())
+
+    def test_asof_boolean_rejected_before_report(self):
+        self.source.write_text(json.dumps(fixture()))
+        with self.assertRaises(ValueError):
+            run_frozen_research(self.source, self.report,
+                                "2026-12-22T00:00:00Z", asof_ms=True)
+        self.assertFalse(self.report.exists())
+
     def test_collection_readiness_in_report(self):
         self.source.write_text(json.dumps(fixture()))
         result = run_frozen_research(self.source, self.report,
