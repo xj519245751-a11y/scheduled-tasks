@@ -87,8 +87,9 @@ class DivergenceTests(unittest.TestCase):
     def test_equal_high_is_not_divergence(self):
         highs = self.highs[:]
         highs[7] = 5
+        lows = [min(lo, hi - 0.5) for lo, hi in zip(self.lows, highs)]
         events = detect_regular_divergence(
-            "TEST", "1m", self.opens, highs, self.lows,
+            "TEST", "1m", self.opens, highs, lows,
             self.dif, self.period, 10 * self.period,
         )
         self.assertFalse(any(x["type"] == "regular_bearish" for x in events))
