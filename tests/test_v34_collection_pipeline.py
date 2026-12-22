@@ -79,6 +79,29 @@ class CollectionPipelineTests(unittest.TestCase):
                                200 * 900000, pages=2, opener=forbidden)
         self.assertEqual(self.path.read_text(), "protected")
 
+    def test_asof_after_retrieval_rejected_before_network(self):
+        def forbidden(*args, **kwargs):
+            raise AssertionError("invalid time must not trigger network")
+        with self.assertRaises(ValueError):
+            collect_and_freeze("BTC-USDT-SWAP", "15m", 900000,
+                               self.path, "2026-12-22T00:00:00Z",
+                               1893456000000, pages=2, opener=forbidden)
+        self.assertFalse(self.path.exists())
+
+    def test_naive_retrieval_timestamp_rejected(self):
+        with self.assertRaises(ValueError):
+            collect_and_freeze("BTC-USDT-SWAP", "15m", 900000,
+                               self.path, "2026-12-22T00:00:00",
+                               200 * 900000, pages=2, opener=self.opener)
+        self.assertEqual(self.calls, 0)
+
+    def test_non_utc_retrieval_timestamp_rejected(self):
+        with self.assertRaises(ValueError):
+            collect_and_freeze("BTC-USDT-SWAP", "15m", 900000,
+                               self.path, "2026-12-22T08:00:00+08:00",
+                               200 * 900000, pages=2, opener=self.opener)
+        self.assertEqual(self.calls, 0)
+
     def test_invalid_page_count_no_file(self):
         with self.assertRaises(ValueError):
             collect_and_freeze("BTC-USDT-SWAP", "15m", 900000,
