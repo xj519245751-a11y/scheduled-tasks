@@ -1,0 +1,45 @@
+{
+  "schema_version": 1,
+  "engine": {
+    "version": "V3.3",
+    "rule": "strict-v3.3-liquidity",
+    "branch": "okx-radar-validation",
+    "mode": "multi",
+    "timeframes": [
+      "1D",
+      "4H",
+      "1H",
+      "15m"
+    ]
+  },
+  "ranking": {
+    "max_per_direction": 10,
+    "require_four_period_complete": true,
+    "require_liquidity_pass": true,
+    "exclude_opposite_ab": true,
+    "grades": [
+      "A",
+      "B",
+      "C"
+    ]
+  },
+  "notification": {
+    "provider": "serverchan",
+    "enabled_for_manual_runs": true,
+    "digest_window_hours": 4,
+    "scan_failure_limit_per_utc_day": 1,
+    "daily_delivery_budget": 4,
+    "budget_enforcement": "planned_not_implemented",
+    "dedup_backend": "github_actions_cache",
+    "cache_eviction_possible": true
+  },
+  "schedule": {
+    "enabled": false,
+    "proposed_cron_utc": "10 */4 * * *",
+    "requires_explicit_approval": true
+  },
+  "execution": {
+    "automatic_trading": false,
+    "legacy_scanner_changes_allowed": false
+  }
+}
