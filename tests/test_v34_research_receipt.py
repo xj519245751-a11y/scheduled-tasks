@@ -68,6 +68,13 @@ class ReceiptTests(unittest.TestCase):
                 self.fixture_path, self.manifest, self.report_path,
                 hashlib.sha256(saved).hexdigest())
 
+    def test_report_fixture_fingerprint_mismatch_rejected(self):
+        mismatched = {**report(), "fixture_sha256": "0" * 64}
+        saved = save_research_report(self.report_path, mismatched)
+        with self.assertRaises(ValueError):
+            build_research_receipt(self.fixture_path, self.manifest,
+                                   self.report_path, saved["sha256"])
+
     def test_bad_receipt_fingerprint_rejected(self):
         with self.assertRaises(ValueError):
             receipt_fingerprint({"schema": "unknown"})
