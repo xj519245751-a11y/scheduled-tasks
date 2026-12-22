@@ -18,6 +18,10 @@ access are performed.
 - `okx_history.py`: offline conversion of OKX-shaped public history responses
   and causal EMA12/EMA26 DIF. It performs **no HTTP requests**.
 - `warmup_replay.py`: research replay with default 200-bar warm-up gate.
+- `timeframe_contract.py`: fixed-duration contract for 15m, 1H, 4H and
+  1D radar bars. The warm-up replay now checks interval continuity before
+  classifying short histories, so malformed data cannot be mislabeled as
+  merely insufficient warm-up.
 
 ## Run tests
 
@@ -30,6 +34,7 @@ python -m unittest discover -s tests -p 'test_v34_fixture_loader.py' -v
 python -m unittest discover -s tests -p 'test_v34_provenance.py' -v
 python -m unittest discover -s tests -p 'test_v34_okx_history.py' -v
 python -m unittest discover -s tests -p 'test_v34_warmup_replay.py' -v
+python -m unittest discover -s tests -p 'test_v34_timeframe_contract.py' -v
 ```
 
 The V3.3 freeze suite pins the engine's Git blob and deterministic grading
