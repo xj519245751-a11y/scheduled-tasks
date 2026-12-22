@@ -200,7 +200,7 @@ jobs:
             echo ""
             echo "ServerChan acceptance is not proof of final WeChat delivery."
           } >> "$GITHUB_STEP_SUMMARY"
-          printf '{"scan":"%s","notification":"%s","daily_slot":"%s","send_step":"%s","daily_receipt":"%s","window_receipt":"%s"}\\n' \
+          printf '{"scan":"%s","notification":"%s","daily_slot":"%s","send_step":"%s","daily_receipt":"%s","window_receipt":"%s"}\n' \
             "$SCAN" "$status" "${BUDGET_SLOT:-none}" "$NOTIFY" "$SLOT_SAVED" "$RECEIPT_SAVED" > radar-notification-audit.json
 
       - name: Preserve notification audit
