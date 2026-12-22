@@ -35,6 +35,8 @@ def run_frozen_research(fixture_path, report_path, retrieved_at_utc,
             raise ValueError("asof_ms required for collection readiness")
         readiness = research_readiness(fixture, requested_pages, asof_ms,
                                        min_bars=warmup_bars)
+        if not readiness["allow_replay"]:
+            raise ValueError("insufficient confirmed history for research replay")
     report = research_replay_report(fixture, warmup_bars=warmup_bars)
     # Persist the research boundary with the report itself, so its digest
     # changes when the historical as-of assumption changes.
