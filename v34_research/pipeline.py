@@ -28,6 +28,11 @@ def run_frozen_research(fixture_path, report_path, retrieved_at_utc,
     if asof_ms is not None:
         validate_history_asof(fixture, asof_ms, min_bars=warmup_bars)
     report = research_replay_report(fixture, warmup_bars=warmup_bars)
+    # Persist the research boundary with the report itself, so its digest
+    # changes when the historical as-of assumption changes.
+    report = {**report, "asof_ms": asof_ms,
+              "warmup_bars": warmup_bars,
+              "fixture_sha256": manifest["sha256"]}
     saved = save_research_report(report_path, report)
     receipt = build_research_receipt(
         path, manifest, report_path, saved["sha256"])
