@@ -66,8 +66,65 @@ jobs:
           key: okx-radar-notify-v1-${{ hashFiles('.radar-notify-key') }}
           lookup-only: true
 
-      - name: Notify through ServerChan
+      - name: Check UTC daily notification slot 1
         if: always() && steps.prepare.outcome == 'success' && steps.receipt.outputs.cache-hit != 'true'
+        id: slot1
+        uses: actions/cache/restore@v4
+        with:
+          path: .radar-daily-slot-1
+          key: okx-radar-daily-v1-${{ hashFiles('.radar-notify-day') }}-1
+          lookup-only: true
+
+      - name: Check UTC daily notification slot 2
+        if: always() && steps.prepare.outcome == 'success' && steps.receipt.outputs.cache-hit != 'true'
+        id: slot2
+        uses: actions/cache/restore@v4
+        with:
+          path: .radar-daily-slot-2
+          key: okx-radar-daily-v1-${{ hashFiles('.radar-notify-day') }}-2
+          lookup-only: true
+
+      - name: Check UTC daily notification slot 3
+        if: always() && steps.prepare.outcome == 'success' && steps.receipt.outputs.cache-hit != 'true'
+        id: slot3
+        uses: actions/cache/restore@v4
+        with:
+          path: .radar-daily-slot-3
+          key: okx-radar-daily-v1-${{ hashFiles('.radar-notify-day') }}-3
+          lookup-only: true
+
+      - name: Check UTC daily notification slot 4
+        if: always() && steps.prepare.outcome == 'success' && steps.receipt.outputs.cache-hit != 'true'
+        id: slot4
+        uses: actions/cache/restore@v4
+        with:
+          path: .radar-daily-slot-4
+          key: okx-radar-daily-v1-${{ hashFiles('.radar-notify-day') }}-4
+          lookup-only: true
+
+      - name: Select free daily notification slot
+        if: always() && steps.prepare.outcome == 'success' && steps.receipt.outputs.cache-hit != 'true'
+        id: budget
+        env:
+          SLOT_1: ${{ steps.slot1.outputs.cache-hit }}
+          SLOT_2: ${{ steps.slot2.outputs.cache-hit }}
+          SLOT_3: ${{ steps.slot3.outputs.cache-hit }}
+          SLOT_4: ${{ steps.slot4.outputs.cache-hit }}
+        shell: bash
+        run: |
+          slot=""
+          for i in 1 2 3 4; do
+            name="SLOT_${i}"
+            if [ "${!name}" != "true" ]; then slot="$i"; break; fi
+          done
+          if [ -z "$slot" ]; then
+            echo "NOTIFICATION_SUPPRESSED daily budget exhausted"
+          else
+            echo "slot=$slot" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Notify through ServerChan
+        if: always() && steps.prepare.outcome == 'success' && steps.receipt.outputs.cache-hit != 'true' && steps.budget.outputs.slot != ''
         id: notify
         env:
           SERVERCHAN_KEY: ${{ secrets.SERVERCHAN_KEY }}
@@ -77,6 +134,17 @@ jobs:
       - name: Record successful notification
         if: always() && steps.notify.outcome == 'success'
         run: echo "accepted" > .radar-notify-marker
+
+      - name: Record daily notification slot
+        if: always() && steps.notify.outcome == 'success'
+        run: echo "accepted" > .radar-daily-slot-${{ steps.budget.outputs.slot }}
+
+      - name: Persist daily notification slot
+        if: always() && steps.notify.outcome == 'success'
+        uses: actions/cache/save@v4
+        with:
+          path: .radar-daily-slot-${{ steps.budget.outputs.slot }}
+          key: okx-radar-daily-v1-${{ hashFiles('.radar-notify-day') }}-${{ steps.budget.outputs.slot }}
 
       - name: Persist notification receipt
         if: always() && steps.notify.outcome == 'success'
