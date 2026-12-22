@@ -66,3 +66,9 @@ The ServerChan account quota may be shared with other jobs and cannot be guarant
 - [ ] Mocked GitHub Contents writes enforce SHA compare-and-swap on existing state files.
 - [ ] Stale SHA and missing SHA for existing state return simulated 409 conflicts without changing state.
 - [ ] Confirm full suite remains green after mock hardening; a test definition is not a test result.
+
+## Local offline test runner (not yet executed)
+- [ ] From a local checkout, run `python run_okx_radar_offline_tests.py` (stdlib only; no secrets).
+- [ ] Runner disables socket connect, connect_ex, create_connection, and DNS lookup; imports only ledger unit tests, not the scanner or notifier.
+- [ ] Capture actual `OFFLINE_RESULT` output and failures before marking the 31 authored cases as passed.
+- [ ] A runner file committed to GitHub is not evidence that tests executed; no GitHub Actions run was triggered.
