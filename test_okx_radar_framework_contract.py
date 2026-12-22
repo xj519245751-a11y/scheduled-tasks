@@ -3,6 +3,7 @@
 No GitHub API calls, OKX requests, or ServerChan delivery.
 """
 import json
+import os
 import unittest
 import datetime as dt
 import tempfile
@@ -24,7 +25,7 @@ class FrameworkContractTests(unittest.TestCase):
                 "config": {"mode": "multi"},
                 "snapshot_utc": stale,
             }), encoding="utf-8")
-            with patch.object(notifier, "RESULT", result):
+            with patch.dict(os.environ, {"RADAR_SCAN_STATUS": "success"}), patch.object(notifier, "RESULT", result):
                 with self.assertRaisesRegex(RuntimeError, "Stale"):
                     notifier.prepare()
 
@@ -38,7 +39,7 @@ class FrameworkContractTests(unittest.TestCase):
                 "config": {"mode": "multi"},
                 "snapshot_utc": future,
             }), encoding="utf-8")
-            with patch.object(notifier, "RESULT", result):
+            with patch.dict(os.environ, {"RADAR_SCAN_STATUS": "success"}), patch.object(notifier, "RESULT", result):
                 with self.assertRaisesRegex(RuntimeError, "future"):
                     notifier.prepare()
 
