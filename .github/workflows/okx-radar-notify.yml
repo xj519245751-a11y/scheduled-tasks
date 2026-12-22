@@ -140,6 +140,7 @@ jobs:
         run: echo "accepted" > .radar-daily-slot-${{ steps.budget.outputs.slot }}
 
       - name: Persist daily notification slot
+        id: save_daily
         if: always() && steps.notify.outcome == 'success'
         uses: actions/cache/save@v4
         with:
@@ -147,6 +148,7 @@ jobs:
           key: okx-radar-daily-v1-${{ hashFiles('.radar-notify-day') }}-${{ steps.budget.outputs.slot }}
 
       - name: Persist notification receipt
+        id: save_receipt
         if: always() && steps.notify.outcome == 'success'
         uses: actions/cache/save@v4
         with:
@@ -156,3 +158,56 @@ jobs:
       - name: Log suppressed repeat
         if: always() && steps.receipt.outputs.cache-hit == 'true'
         run: echo "NOTIFICATION_SUPPRESSED duplicate window"
+
+      - name: Write notification audit summary
+        if: always()
+        env:
+          SCAN: ${{ steps.scan.outcome }}
+          PREPARE: ${{ steps.prepare.outcome }}
+          RECEIPT_HIT: ${{ steps.receipt.outputs.cache-hit }}
+          BUDGET_SLOT: ${{ steps.budget.outputs.slot }}
+          NOTIFY: ${{ steps.notify.outcome }}
+          SLOT_SAVED: ${{ steps.save_daily.outcome }}
+          RECEIPT_SAVED: ${{ steps.save_receipt.outcome }}
+        shell: bash
+        run: |
+          status="not_attempted"
+          if [ "$PREPARE" != "success" ]; then
+            status="preparation_failed"
+          elif [ "$RECEIPT_HIT" = "true" ]; then
+            status="duplicate_suppressed"
+          elif [ -z "$BUDGET_SLOT" ]; then
+            status="daily_budget_suppressed"
+          elif [ "$NOTIFY" = "success" ] && [ "$SLOT_SAVED" = "success" ] && [ "$RECEIPT_SAVED" = "success" ]; then
+            status="accepted_and_receipts_saved"
+          elif [ "$NOTIFY" = "success" ]; then
+            status="accepted_but_receipt_incomplete"
+          elif [ "$NOTIFY" = "failure" ]; then
+            status="notification_failed"
+          fi
+          {
+            echo "## OKX radar notification audit"
+            echo ""
+            echo "| Check | Result |"
+            echo "|---|---|"
+            echo "| Scan | ${SCAN} |"
+            echo "| Prepare | ${PREPARE} |"
+            echo "| Notification status | ${status} |"
+            echo "| Daily budget slot | ${BUDGET_SLOT:-none} |"
+            echo "| ServerChan send step | ${NOTIFY:-skipped} |"
+            echo "| Daily receipt saved | ${SLOT_SAVED:-skipped} |"
+            echo "| Window receipt saved | ${RECEIPT_SAVED:-skipped} |"
+            echo ""
+            echo "ServerChan acceptance is not proof of final WeChat delivery."
+          } >> "$GITHUB_STEP_SUMMARY"
+          printf '{"scan":"%s","notification":"%s","daily_slot":"%s","send_step":"%s","daily_receipt":"%s","window_receipt":"%s"}\\n' \
+            "$SCAN" "$status" "${BUDGET_SLOT:-none}" "$NOTIFY" "$SLOT_SAVED" "$RECEIPT_SAVED" > radar-notification-audit.json
+
+      - name: Preserve notification audit
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: okx-radar-notification-audit
+          path: radar-notification-audit.json
+          if-no-files-found: warn
+          retention-days: 7
