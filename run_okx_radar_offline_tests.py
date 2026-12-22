@@ -28,7 +28,7 @@ def main():
     socket.socket.create_connection = blocked
     socket.getaddrinfo = blocked
     suite = unittest.defaultTestLoader.loadTestsFromNames(
-        ("test_okx_radar_ledger", "test_okx_radar_ledger_identity", "test_okx_radar_preview")
+        ("test_okx_radar_ledger", "test_okx_radar_ledger_identity", "test_okx_radar_preview", "test_okx_radar_framework_contract")
     )
     count = suite.countTestCases()
     if count == 0:
