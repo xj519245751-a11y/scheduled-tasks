@@ -55,6 +55,7 @@ class CollectionPipelineTests(unittest.TestCase):
         self.collect()
         with self.assertRaises(FileExistsError):
             self.collect()
+        self.assertEqual(self.calls, 2)
         self.assertEqual(json.loads(self.path.read_text())["source"],
                          "okx-public-rest")
 
