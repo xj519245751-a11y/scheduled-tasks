@@ -19,9 +19,9 @@
 - No scheduled workflow trigger is enabled.
 
 ## Outstanding safeguards
-- Enforce a daily notification delivery budget in code, not just a configuration value. The free ServerChan quota may be lower than six four-hour windows per day.
+- A best-effort four-slot UTC daily notification budget is implemented with GitHub Actions Cache. This is **not** an atomic or guaranteed quota ceiling; cache eviction, save failures and other workflows using the same ServerChan account can still consume additional quota.
 - Cache receipts are best effort; GitHub may evict caches. This is not a transactional or permanent notification database.
-- Audit notification receipts and failure logs; keep keys out of logs.
+- Notification audit summary and seven-day audit artifact have been added to the manual workflow; these additions are not yet runtime-validated. Keep keys out of logs.
 - Test same-window repeated manual runs, next-window behavior, failed scans, and cache misses before production scheduling.
 - A scan is allowed to fail; incomplete four-timeframe data must not be presented as complete.
 - Obtain explicit authorization before adding a `schedule` trigger.
@@ -31,3 +31,6 @@ Manual workflow: `.github/workflows/okx-radar-notify.yml`.
 Notifier: `okx_radar_notify.py`.
 Research request: `okx-radar-request.json` on independent radar branch.
 No test runs should be triggered solely by changes to these framework documents.
+
+## Release gate
+See [`OKX_RADAR_RELEASE_CHECKLIST.md`](OKX_RADAR_RELEASE_CHECKLIST.md) for static checks, deferred acceptance tests, and explicit schedule authorization. No production-readiness claim until acceptance passes.
