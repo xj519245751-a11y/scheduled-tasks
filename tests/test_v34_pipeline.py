@@ -56,6 +56,21 @@ class PipelineTests(unittest.TestCase):
             self.run_pipeline(data)
         self.assertFalse(self.report.exists())
 
+    def test_asof_boundary_rejects_unclosed_candle(self):
+        self.source.write_text(json.dumps(fixture()))
+        with self.assertRaises(ValueError):
+            run_frozen_research(self.source, self.report,
+                                "2026-12-22T00:00:00Z",
+                                asof_ms=200 * 900000 - 1)
+        self.assertFalse(self.report.exists())
+
+    def test_asof_boundary_exact_close_allowed(self):
+        self.source.write_text(json.dumps(fixture()))
+        result = run_frozen_research(self.source, self.report,
+                                     "2026-12-22T00:00:00Z",
+                                     asof_ms=200 * 900000)
+        self.assertEqual(result["asof_ms"], 200 * 900000)
+
     def test_receipt_reproducible(self):
         first = self.run_pipeline(fixture())
         second = self.run_pipeline(fixture())
