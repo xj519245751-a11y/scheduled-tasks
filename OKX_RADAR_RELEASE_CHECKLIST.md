@@ -97,3 +97,9 @@ The ServerChan account quota may be shared with other jobs and cannot be guarant
 - [ ] Perform separately authorized controlled notification/cache acceptance; no send was triggered in this development phase.
 - [ ] Approve separate ledger repository and scoped token before any live durable-state integration.
 - [ ] Decide strict daily notification budget and schedule before enabling periodic scanning.
+
+## Current hardening additions (awaiting validation)
+- [x] Preview test now patches real urllib URL-opening primitive to detect accidental network access.
+- [x] Preview tests verify notifier state and scan-status environment restored on success and failure.
+- [x] Five offline framework-contract tests verify manual-only triggers, read-only permissions, disabled trading/scheduling, configured engine/ranking, and preview isolation.
+- [ ] Execute current **44 authored offline cases** and inspect real GitHub Actions logs; baseline 31/31 does not validate these changes.
