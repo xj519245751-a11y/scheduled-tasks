@@ -1,6 +1,6 @@
 # OKX Radar — durable notification ledger design
 
-Status: DESIGN ONLY; NOT CONNECTED TO WORKFLOW
+Status: STANDALONE IMPLEMENTATION ADDED; NOT CONNECTED TO WORKFLOW
 No GitHub Actions run, schedule, or ServerChan request is authorized by this document.
 
 ## Why
@@ -59,3 +59,10 @@ Use the same UTC day for budget identity, reservation record, and audit. The pro
 
 ## Deployment gate
 Keep `okx-radar-notify.yml` manual-only and using its current cache-based best-effort protection until the durable backend is implemented, statically reviewed, and explicitly approved for a controlled acceptance run. This document does not claim that durable quota enforcement is active.
+
+## Implementation progress
+- Standalone prototype: [`okx_radar_ledger.py`](okx_radar_ledger.py). It supports `reserve` and `accept` with SHA-conditional writes and read-back verification.
+- It does not call ServerChan, and the current manual workflow has not been changed to invoke it.
+- No ledger branch, write permission, acceptance test, or runtime integration has been activated.
+- The first-write 404 case must be verified with a dedicated writable branch during acceptance; a missing file and a hidden/inaccessible repository can both return 404, but a failed write blocks sending.
+- SHA comparison is a best-effort concurrency safeguard; enforce a single workflow concurrency group and review branch protection before deployment.
