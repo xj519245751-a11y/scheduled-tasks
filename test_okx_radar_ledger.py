@@ -56,6 +56,21 @@ class LedgerTests(unittest.TestCase):
             self.repo, self.branch, self.token,
         )
 
+    def test_unknown_action_fails_without_network(self):
+        with patch.object(ledger, "api", side_effect=AssertionError("API must not be called")):
+            with self.assertRaises(ledger.LedgerError):
+                self.execute("unknown")
+
+    def test_unknown_action_cannot_accept_existing_reservation(self):
+        with patch.object(ledger, "api", side_effect=self.fake_api):
+            self.assertEqual(self.execute("reserve"), "reserved")
+            revision = self.storage_revision
+        with patch.object(ledger, "api", side_effect=AssertionError("API must not be called")):
+            with self.assertRaises(ledger.LedgerError):
+                self.execute("typo")
+        self.assertEqual(self.storage_revision, revision)
+        self.assertEqual(self.storage["reservations"][0]["status"], "reserved")
+
     def test_reserve_and_duplicate(self):
         with patch.object(ledger, "api", side_effect=self.fake_api):
             self.assertEqual(self.execute("reserve"), "reserved")
