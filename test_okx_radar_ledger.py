@@ -198,6 +198,31 @@ class LedgerTests(unittest.TestCase):
             with self.assertRaises(ledger.LedgerError):
                 self.execute("reserve")
 
+    def test_cli_rejects_same_repository_without_network(self):
+        import os
+        from unittest.mock import patch
+        env = {"RADAR_LEDGER_TOKEN": "fake", "RADAR_LEDGER_REPOSITORY": self.repo,
+               "GITHUB_REPOSITORY": self.repo, "RADAR_LEDGER_BRANCH": self.branch,
+               "GITHUB_RUN_ID": "123"}
+        with patch.dict(os.environ, env, clear=True):
+            with patch("sys.argv", ["ledger", "reserve", "--day", self.day,
+                                    "--identity", self.identity]):
+                with patch.object(ledger, "api", side_effect=AssertionError("network not allowed")):
+                    with self.assertRaises(ledger.LedgerError):
+                        ledger.main()
+
+    def test_cli_requires_dedicated_token_without_network(self):
+        import os
+        env = {"RADAR_LEDGER_REPOSITORY": self.repo,
+               "GITHUB_REPOSITORY": "example/radar-code",
+               "RADAR_LEDGER_BRANCH": self.branch, "GITHUB_RUN_ID": "123"}
+        with patch.dict(os.environ, env, clear=True):
+            with patch("sys.argv", ["ledger", "reserve", "--day", self.day,
+                                    "--identity", self.identity]):
+                with patch.object(ledger, "api", side_effect=AssertionError("network not allowed")):
+                    with self.assertRaises(ledger.LedgerError):
+                        ledger.main()
+
     def test_reject_other_day(self):
         yesterday = (dt.datetime.now(dt.timezone.utc).date() - dt.timedelta(days=1)).isoformat()
         with patch.object(ledger, "api", side_effect=self.fake_api):
