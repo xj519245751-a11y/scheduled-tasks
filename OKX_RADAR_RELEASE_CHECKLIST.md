@@ -103,3 +103,8 @@ The ServerChan account quota may be shared with other jobs and cannot be guarant
 - [x] Preview tests verify notifier state and scan-status environment restored on success and failure.
 - [x] Five offline framework-contract tests verify manual-only triggers, read-only permissions, disabled trading/scheduling, configured engine/ranking, and preview isolation.
 - [ ] Execute current **44 authored offline cases** and inspect real GitHub Actions logs; baseline 31/31 does not validate these changes.
+
+## Ledger action validation review
+- [x] Corrected callable `execute()` to reject unknown action values before any GitHub API call; only `reserve` and `accept` are supported.
+- [x] Added two mocked tests to check no API access and no mutation of an existing reservation for invalid actions.
+- [ ] **46 authored offline cases require a new verified run**. Do not treat authored tests or a successful GitHub commit as runtime evidence.
