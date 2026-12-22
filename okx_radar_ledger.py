@@ -179,10 +179,14 @@ def execute(action, day, identity, run_id, repository, branch, token):
     if existing["status"] == "accepted":
         return "already_accepted"
     existing["status"] = "accepted"
+    # Fail closed if midnight passed after initial validation/read.
+    # An already delivered notification may remain 'reserved' in this case.
+    require_current_day(day)
     save(write_url, token, branch, doc, sha, "Record OKX radar provider acceptance")
     verified, _ = load(url, token, day)
-    if not any(r["identity"] == identity and r["status"] == "accepted" for r in verified["reservations"]):
+    if not any(r["identity"] == identity and r["status"] == "accepted" and r["run_id"] == run_id for r in verified["reservations"]):
         raise LedgerError("Acceptance verification failed")
+    require_current_day(day)
     return "accepted_recorded"
 
 
