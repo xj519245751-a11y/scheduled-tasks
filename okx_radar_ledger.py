@@ -116,11 +116,18 @@ def save(url, token, branch, doc, sha, message):
         raise LedgerError("Ledger write failed or conflicted")
 
 
+def require_current_day(day):
+    if dt.datetime.now(dt.timezone.utc).date().isoformat() != day:
+        raise LedgerError("UTC day changed during ledger operation")
+
+
 def execute(action, day, identity, run_id, repository, branch, token):
     if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository):
         raise LedgerError("Invalid repository")
     if not re.fullmatch(r"[A-Za-z0-9_./-]+", branch) or ".." in branch:
         raise LedgerError("Invalid branch")
+    if branch in ("main", "master", "okx-radar-validation"):
+        raise LedgerError("Ledger must not write to a code or scan branch")
     if not IDENTITY.fullmatch(identity) or identity.split(":")[1][:8] != day.replace("-", ""):
         raise LedgerError("Invalid identity or day")
     if not RUN_ID.fullmatch(run_id):
@@ -151,10 +158,12 @@ def execute(action, day, identity, run_id, repository, branch, token):
             "run_id": run_id,
             "reserved_at_utc": dt.datetime.now(dt.timezone.utc).isoformat(),
         })
+        require_current_day(day)
         save(write_url, token, branch, doc, sha, "Reserve OKX radar notification")
         verified, _ = load(url, token, day)
         if not any(r["identity"] == identity and r["status"] == "reserved" and r["run_id"] == run_id for r in verified["reservations"]):
             raise LedgerError("Reservation verification failed")
+        require_current_day(day)
         return "reserved"
     if not existing or existing["run_id"] != run_id:
         raise LedgerError("Cannot finalize missing or foreign reservation")
