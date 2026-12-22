@@ -1,0 +1,57 @@
+# OKX Radar — production readiness checklist
+
+Status: FRAMEWORK ONLY / NOT PRODUCTION APPROVED
+Last reviewed: 2026-12-22
+
+## 1. Scope and invariants
+- Independent research engine remains on `okx-radar-validation`.
+- Do not modify the legacy scanner, existing legacy workflows, secrets, or order/trading systems.
+- The default-branch notification workflow remains **manual-only** until the user explicitly authorizes scheduling.
+- Keep the existing ServerChan endpoint and `SERVERCHAN_KEY` secret; never log the secret or its URL.
+- A/B/C are research grades, not calibrated win probabilities or trade instructions.
+
+## 2. Already demonstrated
+- Independent OKX V3.3 manual market scan completed in GitHub Actions.
+- A/B/C directional digest was accepted by ServerChan (`code=0`).
+- User confirmed receiving the digest on WeChat.
+- These facts establish the earlier end-to-end notification route, **not** that later cache, quota, configuration, or audit changes have been run successfully.
+
+## 3. Current framework
+- `okx-radar-config.json`: versioned settings and safeguards.
+- `okx_radar_notify.py`: strict V3.3 result validation, ranking, stable UTC window identity, ServerChan send.
+- `.github/workflows/okx-radar-notify.yml`: manual scan, result artifact, best-effort per-window cache receipt, four UTC daily cache slots, audit summary and artifact.
+- `radar-result.json` is an output artifact, not a source of guaranteed future returns.
+- Cache-based suppression is **best effort**. Cache eviction, race conditions, a failed save after accepted delivery, or other workflows using the same ServerChan account can exceed the nominal daily budget.
+
+## 4. Required static checks before first production run
+- [ ] Python compile and JSON configuration parse succeed.
+- [ ] Workflow YAML syntax and expressions validate; `workflow_dispatch` is present.
+- [ ] `schedule` is absent until explicit approval.
+- [ ] No changes to legacy scanner files, legacy workflows, or trading/order code.
+- [ ] Secret appears only as `secrets.SERVERCHAN_KEY`; no literal key or secret-bearing URL in logs.
+- [ ] Config and code agree on the four-hour window, top-ten ranking and four-slot daily budget.
+- [ ] Failure states do not present incomplete four-timeframe data as fully validated.
+- [ ] Audit output distinguishes accepted delivery, persisted receipts, suppression and failure.
+
+## 5. Required controlled acceptance tests (deferred at user's request)
+- [ ] First same-window manual run: scan result generated, ServerChan accepted, both cache receipts saved.
+- [ ] Second same-window manual run: duplicate suppressed, no second ServerChan call.
+- [ ] New-window run: notification permitted if daily budget remains.
+- [ ] Exhausted daily budget: notification suppressed with audit reason.
+- [ ] Failed scan / missing result: daily error alert handling verified.
+- [ ] Invalid configuration or malformed result: fail closed with clear log; no misleading market signal.
+- [ ] Cache unavailable or evicted: document and verify fallback behavior.
+- [ ] Artifact and audit retention verified.
+- [ ] User explicitly authorizes any schedule trigger.
+
+## 6. Production gates
+Do **not** describe the framework as fully production-ready before the above tests pass.
+If the notification quota must be a strict ceiling, replace the cache-based counter with an atomic durable state store or provider-side quota enforcement before scheduling.
+A four-hour scan cadence would create six scans per day; a four-message daily budget means some scans will intentionally not notify.
+The ServerChan account quota may be shared with other jobs and cannot be guaranteed from this workflow alone.
+
+## 7. Operating modes
+- Framework development: GitHub code/document updates only, no scans.
+- Manual acceptance: user-authorized `workflow_dispatch`, no automatic scheduling.
+- Scheduled research: only after explicit user approval, acceptance tests, and quota decision.
+- Automatic trading: permanently outside this project scope.
