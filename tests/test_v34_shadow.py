@@ -111,6 +111,45 @@ class DivergenceTests(unittest.TestCase):
     def test_no_pivot_on_equal_neighbors(self):
         self.assertEqual(confirmed_pivots([1, 2, 5, 5, 1, 0], True), [])
 
+    def test_backfill_replay_keeps_event_identity(self):
+        full = self.detect(10 * self.period)
+        replay = self.detect(20 * self.period)
+        self.assertEqual(
+            [(x["event_id"], x["confirmed_close_ms"]) for x in full],
+            [(x["event_id"], x["confirmed_close_ms"]) for x in replay],
+        )
+        self.assertNotEqual(full[0]["observed_ms"], replay[0]["observed_ms"])
+
+    def test_no_future_candle_can_change_past_event(self):
+        before = self.detect(10 * self.period)
+        highs = self.highs + [3, 10, 2, 1, 2]
+        lows = self.lows + [2.5, 9.5, 1.5, 0.5, 1.5]
+        dif = self.dif + [0, 9, 0, -1, 0]
+        opens = self.opens + [i * self.period for i in range(10, 15)]
+        after = detect_regular_divergence(
+            "TEST-USDT-SWAP", "1m", opens, highs, lows,
+            dif, self.period, 10 * self.period,
+        )
+        self.assertEqual(before, after)
+
+    def test_event_id_is_timeframe_and_symbol_scoped(self):
+        first = self.detect(10 * self.period)[0]["event_id"]
+        other_symbol = detect_regular_divergence(
+            "OTHER-USDT-SWAP", "1m", self.opens, self.highs,
+            self.lows, self.dif, self.period, 10 * self.period,
+        )[0]["event_id"]
+        other_timeframe = detect_regular_divergence(
+            "TEST-USDT-SWAP", "alternate-1m", self.opens, self.highs,
+            self.lows, self.dif, self.period, 10 * self.period,
+        )[0]["event_id"]
+        self.assertEqual(len({first, other_symbol, other_timeframe}), 3)
+
+    def test_unclosed_second_confirmation_bar_is_not_eligible(self):
+        self.assertFalse(any(
+            x["type"] == "regular_bearish"
+            for x in self.detect(10 * self.period - 1)
+        ))
+
     def test_equal_high_is_not_divergence(self):
         highs = self.highs[:]
         highs[7] = 5
