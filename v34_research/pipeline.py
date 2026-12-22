@@ -5,6 +5,7 @@ No network calls, notifications, orders, or production imports.
 from pathlib import Path
 import json
 
+from .asof_contract import validate_history_asof
 from .provenance import freeze_fixture_manifest
 from .research_report import research_replay_report
 from .report_store import save_research_report
@@ -12,7 +13,7 @@ from .research_receipt import build_research_receipt, receipt_fingerprint
 
 
 def run_frozen_research(fixture_path, report_path, retrieved_at_utc,
-                        warmup_bars=200):
+                        warmup_bars=200, asof_ms=None):
     """Audit, replay, persist, and bind immutable source/report fingerprints.
 
     Source metadata is a declaration, not proof of exchange authenticity.
@@ -24,11 +25,13 @@ def run_frozen_research(fixture_path, report_path, retrieved_at_utc,
                 if source == "okx-public-rest" else None)
     manifest = freeze_fixture_manifest(
         path, source, retrieved_at_utc, endpoint=endpoint)
+    if asof_ms is not None:
+        validate_history_asof(fixture, asof_ms, min_bars=warmup_bars)
     report = research_replay_report(fixture, warmup_bars=warmup_bars)
     saved = save_research_report(report_path, report)
     receipt = build_research_receipt(
         path, manifest, report_path, saved["sha256"])
-    return {"manifest": manifest, "report": report,
+    return {"manifest": manifest, "asof_ms": asof_ms, "report": report,
             "report_sha256": saved["sha256"],
             "receipt": receipt,
             "receipt_sha256": receipt_fingerprint(receipt),
