@@ -174,6 +174,30 @@ class LedgerTests(unittest.TestCase):
                 self.assertEqual(self.execute("reserve", f"digest-v1:{self.compact}-{window}"), "reserved")
             self.assertEqual(self.execute("reserve", f"digest-v1:{self.compact}-3"), "daily_budget_suppressed")
 
+    def test_malformed_base64_fails_closed(self):
+        def malformed_api(method, url, token, payload=None):
+            if method == "GET" and "/contents/" in url:
+                return 200, {"type": "file", "encoding": "base64",
+                             "sha": "a" * 40, "content": "not valid base64!!!"}
+            return self.fake_api(method, url, token, payload)
+        with patch.object(ledger, "api", side_effect=malformed_api):
+            with self.assertRaises(ledger.LedgerError):
+                self.execute("reserve")
+
+    def test_duplicate_existing_identity_fails_closed(self):
+        with patch.object(ledger, "api", side_effect=self.fake_api):
+            self.assertEqual(self.execute("reserve"), "reserved")
+            self.storage["reservations"].append(dict(self.storage["reservations"][0]))
+            with self.assertRaises(ledger.LedgerError):
+                self.execute("reserve")
+
+    def test_wrong_ledger_day_fails_closed(self):
+        with patch.object(ledger, "api", side_effect=self.fake_api):
+            self.storage = {"schema_version": 1, "utc_day": "2000-01-01",
+                            "budget": 4, "reservations": []}
+            with self.assertRaises(ledger.LedgerError):
+                self.execute("reserve")
+
     def test_reject_other_day(self):
         yesterday = (dt.datetime.now(dt.timezone.utc).date() - dt.timedelta(days=1)).isoformat()
         with patch.object(ledger, "api", side_effect=self.fake_api):
