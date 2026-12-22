@@ -29,7 +29,7 @@
     "digest_window_hours": 4,
     "scan_failure_limit_per_utc_day": 1,
     "daily_delivery_budget": 4,
-    "budget_enforcement": "planned_not_implemented",
+    "budget_enforcement": "github_actions_cache_four_slots_best_effort",
     "dedup_backend": "github_actions_cache",
     "cache_eviction_possible": true
   },
