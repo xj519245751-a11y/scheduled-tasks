@@ -1,0 +1,106 @@
+"""Offline-only tests for the standalone OKX radar ledger.
+
+Mocks GitHub API calls. Does not access GitHub, ServerChan or OKX.
+Run locally when user authorizes static/offline acceptance.
+"""
+import copy
+import datetime as dt
+import unittest
+from unittest.mock import patch
+
+import okx_radar_ledger as ledger
+
+
+class LedgerTests(unittest.TestCase):
+    def setUp(self):
+        self.day = dt.datetime.now(dt.timezone.utc).date().isoformat()
+        self.compact = self.day.replace("-", "")
+        self.identity = f"digest-v1:{self.compact}-0"
+        self.repo = "example/private-repo"
+        self.branch = "radar-ledger-state"
+        self.token = "fake-test-token"
+        self.storage = None
+
+    def fake_api(self, method, url, token, payload=None):
+        if method == "GET" and "/branches/" in url:
+            return 200, {"name": self.branch}
+        if method == "GET":
+            if self.storage is None:
+                return 404, None
+            import base64
+            import json
+            return 200, {
+                "type": "file",
+                "encoding": "base64",
+                "sha": "a" * 40,
+                "content": base64.b64encode(json.dumps(self.storage).encode()).decode(),
+            }
+        if method == "PUT":
+            import base64
+            import json
+            self.storage = json.loads(base64.b64decode(payload["content"]).decode())
+            return 201, {}
+        raise AssertionError("Unexpected API call")
+
+    def execute(self, action, identity=None, run_id="123"):
+        return ledger.execute(
+            action, self.day, identity or self.identity, run_id,
+            self.repo, self.branch, self.token,
+        )
+
+    def test_reserve_and_duplicate(self):
+        with patch.object(ledger, "api", side_effect=self.fake_api):
+            self.assertEqual(self.execute("reserve"), "reserved")
+            self.assertEqual(self.execute("reserve"), "duplicate_suppressed")
+            self.assertEqual(len(self.storage["reservations"]), 1)
+
+    def test_four_reservations_then_budget_suppression(self):
+        with patch.object(ledger, "api", side_effect=self.fake_api):
+            for window in range(4):
+                self.assertEqual(self.execute("reserve", f"digest-v1:{self.compact}-{window}"), "reserved")
+            self.assertEqual(self.execute("reserve", f"digest-v1:{self.compact}-4"), "daily_budget_suppressed")
+            self.assertEqual(len(self.storage["reservations"]), 4)
+
+    def test_accept_and_no_replay(self):
+        with patch.object(ledger, "api", side_effect=self.fake_api):
+            self.assertEqual(self.execute("reserve"), "reserved")
+            self.assertEqual(self.execute("accept"), "accepted_recorded")
+            self.assertEqual(self.execute("accept"), "already_accepted")
+            self.assertEqual(self.execute("reserve"), "duplicate_suppressed")
+
+    def test_missing_branch_fails_closed(self):
+        with patch.object(ledger, "api", return_value=(404, None)):
+            with self.assertRaises(ledger.LedgerError):
+                self.execute("reserve")
+
+    def test_write_conflict_fails_closed(self):
+        def conflicting_api(method, url, token, payload=None):
+            if method == "PUT":
+                return 409, None
+            return self.fake_api(method, url, token, payload)
+        with patch.object(ledger, "api", side_effect=conflicting_api):
+            with self.assertRaises(ledger.LedgerError):
+                self.execute("reserve")
+
+    def test_corrupt_state_fails_closed(self):
+        with patch.object(ledger, "api", side_effect=self.fake_api):
+            self.storage = {"schema_version": 1, "utc_day": self.day, "budget": 99, "reservations": []}
+            with self.assertRaises(ledger.LedgerError):
+                self.execute("reserve")
+
+    def test_foreign_run_cannot_accept(self):
+        with patch.object(ledger, "api", side_effect=self.fake_api):
+            self.execute("reserve")
+            with self.assertRaises(ledger.LedgerError):
+                self.execute("accept", run_id="456")
+
+    def test_reject_other_day(self):
+        yesterday = (dt.datetime.now(dt.timezone.utc).date() - dt.timedelta(days=1)).isoformat()
+        with patch.object(ledger, "api", side_effect=self.fake_api):
+            with self.assertRaises(ledger.LedgerError):
+                ledger.execute("reserve", yesterday, f"scan-error-v1:{yesterday.replace('-', '')}",
+                               "123", self.repo, self.branch, self.token)
+
+
+if __name__ == "__main__":
+    unittest.main()
