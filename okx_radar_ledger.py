@@ -66,8 +66,22 @@ def validate(document, day):
             raise LedgerError("Invalid reservation status or run")
         if not isinstance(row["reserved_at_utc"], str):
             raise LedgerError("Invalid reservation timestamp")
+        try:
+            reserved_at = dt.datetime.fromisoformat(row["reserved_at_utc"].replace("Z", "+00:00"))
+            if reserved_at.tzinfo is None or reserved_at.astimezone(dt.timezone.utc).date() != dt.date.fromisoformat(day):
+                raise ValueError()
+        except ValueError:
+            raise LedgerError("Invalid reservation timestamp") from None
         seen.add(identity)
     return document
+
+
+def verify_branch(repository, branch, token):
+    url = ("https://api.github.com/repos/" + repository + "/branches/"
+           + urllib.parse.quote(branch, safe=""))
+    status, payload = api("GET", url, token)
+    if status != 200 or not isinstance(payload, dict) or payload.get("name") != branch:
+        raise LedgerError("Ledger branch unavailable or inaccessible")
 
 
 def load(url, token, day):
@@ -77,7 +91,9 @@ def load(url, token, day):
     if status != 200 or not isinstance(payload, dict):
         raise LedgerError("Cannot read ledger")
     try:
-        raw = base64.b64decode(payload["content"], validate=False)
+        if payload.get("encoding") != "base64" or payload.get("type") != "file":
+            raise ValueError()
+        raw = base64.b64decode(payload["content"], validate=True)
         doc = json.loads(raw.decode("utf-8"))
         sha = payload["sha"]
         if not isinstance(sha, str) or not re.fullmatch(r"[a-f0-9]{40}", sha):
@@ -109,7 +125,15 @@ def execute(action, day, identity, run_id, repository, branch, token):
         raise LedgerError("Invalid identity or day")
     if not RUN_ID.fullmatch(run_id):
         raise LedgerError("Invalid run ID")
-    dt.date.fromisoformat(day)
+    try:
+        parsed_day = dt.date.fromisoformat(day)
+    except ValueError:
+        raise LedgerError("Invalid UTC day") from None
+    if parsed_day != dt.datetime.now(dt.timezone.utc).date():
+        raise LedgerError("Ledger day is not current UTC day")
+    if identity.startswith("digest-v1:") and not 0 <= int(identity.rsplit("-", 1)[1]) <= 5:
+        raise LedgerError("Invalid digest window")
+    verify_branch(repository, branch, token)
     path = "okx-radar-ledger/" + day + ".json"
     url = "https://api.github.com/repos/" + repository + "/contents/" + path + "?ref=" + urllib.parse.quote(branch, safe="")
     write_url = "https://api.github.com/repos/" + repository + "/contents/" + path
