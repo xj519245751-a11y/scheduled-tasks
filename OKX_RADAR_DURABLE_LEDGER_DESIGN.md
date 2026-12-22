@@ -66,3 +66,10 @@ Keep `okx-radar-notify.yml` manual-only and using its current cache-based best-e
 - No ledger branch, write permission, acceptance test, or runtime integration has been activated.
 - The first-write 404 case must be verified with a dedicated writable branch during acceptance; a missing file and a hidden/inaccessible repository can both return 404, but a failed write blocks sending.
 - SHA comparison is a best-effort concurrency safeguard; enforce a single workflow concurrency group and review branch protection before deployment.
+
+## Additional prototype safeguards
+- Preflight checks that the target ledger branch is visible before interpreting a missing day file as a first write.
+- Strictly decode GitHub base64 file content; reject malformed state and invalid reservation timestamps.
+- Only allow reservations for the current UTC day and recognized digest window indices.
+- GitHub 409/422 write conflicts fail closed; automatic conflict retries are intentionally deferred until controlled acceptance.
+- These safeguards are source-level changes only; no GitHub Actions workflow uses this prototype yet.
