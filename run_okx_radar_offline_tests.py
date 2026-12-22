@@ -1,0 +1,50 @@
+"""Run only OKX radar ledger unit tests with outbound networking blocked.
+
+Usage from repository root:
+    python run_okx_radar_offline_tests.py
+
+Does not import or execute the OKX scanner, notifier or workflow.
+No credentials required. Exits nonzero on any failure.
+"""
+import os
+import socket
+import sys
+import unittest
+from pathlib import Path
+
+
+def blocked(*args, **kwargs):
+    raise RuntimeError("NETWORK_DISABLED_IN_OFFLINE_LEDGER_TESTS")
+
+
+def main():
+    root = Path(__file__).resolve().parent
+    os.chdir(root)
+    sys.path.insert(0, str(root))
+    # Unit tests patch ledger.api. These guards also catch accidental
+    # network calls from a future test or imported helper.
+    socket.socket.connect = blocked
+    socket.socket.connect_ex = blocked
+    socket.socket.create_connection = blocked
+    socket.getaddrinfo = blocked
+    suite = unittest.defaultTestLoader.loadTestsFromNames(
+        ("test_okx_radar_ledger", "test_okx_radar_ledger_identity")
+    )
+    count = suite.countTestCases()
+    if count == 0:
+        raise RuntimeError("No offline tests were discovered")
+    print("OFFLINE_ONLY: network blocked; tests discovered:", count, flush=True)
+    result = unittest.TextTestRunner(verbosity=2).run(suite)
+    print(
+        "OFFLINE_RESULT:",
+        "PASS" if result.wasSuccessful() else "FAIL",
+        "tests=", result.testsRun,
+        "failures=", len(result.failures),
+        "errors=", len(result.errors),
+        flush=True,
+    )
+    return 0 if result.wasSuccessful() and result.testsRun == count else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
