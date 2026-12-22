@@ -62,6 +62,14 @@ class CollectionVerificationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.verify(min_bars=201)
 
+    def test_asof_after_declared_retrieval_rejected(self):
+        with self.assertRaises(ValueError):
+            self.verify(asof_ms=1893456000000)
+
+    def test_asof_boolean_rejected(self):
+        with self.assertRaises(ValueError):
+            self.verify(asof_ms=True)
+
     def test_bad_page_count_rejected(self):
         with self.assertRaises(ValueError):
             self.verify(requested_pages=0)
