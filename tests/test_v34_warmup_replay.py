@@ -4,10 +4,10 @@ from v34_research.warmup_replay import replay_okx_fixture
 
 
 def fixture(n):
-    return {"symbol": "TEST-USDT-SWAP", "timeframe": "1m",
-            "period_ms": 60000, "source": "synthetic",
+    return {"symbol": "TEST-USDT-SWAP", "timeframe": "15m",
+            "period_ms": 900000, "source": "synthetic",
             "candles": [
-                {"open_ms": i * 60000, "open": 100.0,
+                {"open_ms": i * 900000, "open": 100.0,
                  "high": 101.0, "low": 99.0, "close": 100.0}
                 for i in range(n)
             ]}
@@ -38,6 +38,24 @@ class WarmupReplayTests(unittest.TestCase):
     def test_reject_noninteger_warmup(self):
         with self.assertRaises(ValueError):
             replay_okx_fixture(fixture(200), warmup_bars=200.0)
+
+    def test_gap_is_not_mislabeled_insufficient_warmup(self):
+        data = fixture(100)
+        data["candles"][30]["open_ms"] += 1
+        with self.assertRaises(ValueError):
+            replay_okx_fixture(data)
+
+    def test_wrong_timeframe_interval_rejected(self):
+        data = fixture(200)
+        data["period_ms"] = 60000
+        with self.assertRaises(ValueError):
+            replay_okx_fixture(data)
+
+    def test_duplicate_open_rejected(self):
+        data = fixture(200)
+        data["candles"][30]["open_ms"] = data["candles"][29]["open_ms"]
+        with self.assertRaises(ValueError):
+            replay_okx_fixture(data)
 
     def test_custom_warmup(self):
         self.assertEqual(
