@@ -16,6 +16,6 @@ jobs:
         with:
           persist-credentials: false
       - name: Compile isolated ledger files
-        run: python -m py_compile okx_radar_ledger.py okx_radar_ledger_identity.py test_okx_radar_ledger.py test_okx_radar_ledger_identity.py run_okx_radar_offline_tests.py
+        run: python -m py_compile okx_radar_ledger.py okx_radar_ledger_identity.py test_okx_radar_ledger.py test_okx_radar_ledger_identity.py okx_radar_notify.py okx_radar_preview.py test_okx_radar_preview.py run_okx_radar_offline_tests.py
       - name: Run network-blocked ledger tests
         run: python run_okx_radar_offline_tests.py
