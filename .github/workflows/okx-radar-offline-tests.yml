@@ -19,3 +19,20 @@ jobs:
         run: python -m py_compile okx_radar_ledger.py okx_radar_ledger_identity.py test_okx_radar_ledger.py test_okx_radar_ledger_identity.py okx_radar_notify.py okx_radar_preview.py test_okx_radar_preview.py test_okx_radar_framework_contract.py run_okx_radar_offline_tests.py
       - name: Run network-blocked ledger tests
         run: python run_okx_radar_offline_tests.py
+
+      - name: Build synthetic radar preview acceptance artifact
+        if: success()
+        run: |
+          python -c "import json; from test_okx_radar_preview import sample_report; open('radar-fixture.json', 'w', encoding='utf-8').write(json.dumps(sample_report()))"
+          python okx_radar_preview.py --report radar-fixture.json --output radar-notification-preview.json
+          python -c "import json; p=json.load(open('radar-notification-preview.json', encoding='utf-8')); assert p['sent'] is False and p['mode']=='offline_preview' and 'TEST-USDT-SWAP' in p['message']; print('PREVIEW_ACCEPTANCE: PASS; sent=false')"
+      - name: Upload offline acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: okx-radar-offline-acceptance
+          path: |
+            radar-fixture.json
+            radar-notification-preview.json
+          if-no-files-found: warn
+          retention-days: 7
