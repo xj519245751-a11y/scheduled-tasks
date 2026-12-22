@@ -130,6 +130,50 @@ class LedgerTests(unittest.TestCase):
                     self.execute("reserve")
             self.assertIsNone(self.storage)
 
+    def test_unprocessable_write_fails_closed(self):
+        def rejecting_api(method, url, token, payload=None):
+            if method == "PUT":
+                return 422, None
+            return self.fake_api(method, url, token, payload)
+        with patch.object(ledger, "api", side_effect=rejecting_api):
+            with self.assertRaises(ledger.LedgerError):
+                self.execute("reserve")
+            self.assertIsNone(self.storage)
+
+    def test_failed_accept_update_keeps_reservation(self):
+        with patch.object(ledger, "api", side_effect=self.fake_api):
+            self.assertEqual(self.execute("reserve"), "reserved")
+        def rejecting_accept(method, url, token, payload=None):
+            if method == "PUT":
+                return 409, None
+            return self.fake_api(method, url, token, payload)
+        with patch.object(ledger, "api", side_effect=rejecting_accept):
+            with self.assertRaises(ledger.LedgerError):
+                self.execute("accept")
+        self.assertEqual(self.storage["reservations"][0]["status"], "reserved")
+
+    def test_failed_readback_blocks_reservation(self):
+        calls = {"written": False}
+        def stale_read_api(method, url, token, payload=None):
+            if method == "PUT":
+                calls["written"] = True
+                return self.fake_api(method, url, token, payload)
+            if method == "GET" and "/contents/" in url and calls["written"]:
+                return 503, None
+            return self.fake_api(method, url, token, payload)
+        with patch.object(ledger, "api", side_effect=stale_read_api):
+            with self.assertRaises(ledger.LedgerError):
+                self.execute("reserve")
+        self.assertTrue(calls["written"])
+        self.assertEqual(self.storage["reservations"][0]["status"], "reserved")
+
+    def test_error_alert_shares_daily_budget(self):
+        with patch.object(ledger, "api", side_effect=self.fake_api):
+            self.assertEqual(self.execute("reserve", f"scan-error-v1:{self.compact}"), "reserved")
+            for window in range(3):
+                self.assertEqual(self.execute("reserve", f"digest-v1:{self.compact}-{window}"), "reserved")
+            self.assertEqual(self.execute("reserve", f"digest-v1:{self.compact}-3"), "daily_budget_suppressed")
+
     def test_reject_other_day(self):
         yesterday = (dt.datetime.now(dt.timezone.utc).date() - dt.timedelta(days=1)).isoformat()
         with patch.object(ledger, "api", side_effect=self.fake_api):
