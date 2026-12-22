@@ -61,3 +61,8 @@ The ServerChan account quota may be shared with other jobs and cannot be guarant
 - [ ] Reject duplicate identities already present in ledger state.
 - [ ] Reject a ledger document with a mismatched UTC day.
 - [ ] Record actual unittest output separately before marking offline validation complete.
+
+## Offline mock fidelity (authored; not run)
+- [ ] Mocked GitHub Contents writes enforce SHA compare-and-swap on existing state files.
+- [ ] Stale SHA and missing SHA for existing state return simulated 409 conflicts without changing state.
+- [ ] Confirm full suite remains green after mock hardening; a test definition is not a test result.
