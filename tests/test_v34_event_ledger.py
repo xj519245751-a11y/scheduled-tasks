@@ -64,6 +64,49 @@ class LedgerTests(unittest.TestCase):
             self.assertEqual(row["first_observed_ms"], 420000)
             self.assertEqual(row["last_observed_ms"], 420000)
 
+    def test_reopen_after_rejected_collision_preserves_data(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "events.sqlite"
+            with ResearchEventLedger(path) as ledger:
+                self.assertTrue(ledger.record(event()))
+                collision = event()
+                collision["timeframe"] = "4H"
+                with self.assertRaises(ValueError):
+                    ledger.record(collision)
+            with ResearchEventLedger(path) as ledger:
+                self.assertEqual(ledger.get("id-1")["observations"], 1)
+                self.assertFalse(ledger.record(event(observed=360000)))
+                self.assertEqual(ledger.get("id-1")["observations"], 2)
+
+    def test_reject_incomplete_event_without_insert(self):
+        with ResearchEventLedger(":memory:") as ledger:
+            incomplete = event()
+            del incomplete["confirmed_close_ms"]
+            with self.assertRaises(ValueError):
+                ledger.record(incomplete)
+            self.assertIsNone(ledger.get("id-1"))
+
+    def test_reject_nonfinite_payload_without_partial_insert(self):
+        with ResearchEventLedger(":memory:") as ledger:
+            invalid = event()
+            invalid["extra_score"] = float("nan")
+            with self.assertRaises(ValueError):
+                ledger.record(invalid)
+            self.assertIsNone(ledger.get("id-1"))
+            self.assertTrue(ledger.record(event()))
+
+    def test_observation_counter_survives_three_restarts(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "events.sqlite"
+            for observed in (300000, 360000, 420000):
+                with ResearchEventLedger(path) as ledger:
+                    ledger.record(event(observed=observed))
+            with ResearchEventLedger(path) as ledger:
+                row = ledger.get("id-1")
+                self.assertEqual(row["observations"], 3)
+                self.assertEqual(row["first_observed_ms"], 300000)
+                self.assertEqual(row["last_observed_ms"], 420000)
+
     def test_multiple_independent_ids(self):
         with ResearchEventLedger(":memory:") as ledger:
             self.assertTrue(ledger.record(event("id-1")))
