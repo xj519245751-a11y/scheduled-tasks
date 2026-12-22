@@ -1,0 +1,23 @@
+name: V3.4 Shadow Offline Tests
+on:
+  push:
+    branches: [v34-shadow-foundation-20261222]
+    paths:
+      - 'v34_research/**'
+      - 'tests/test_v34_shadow.py'
+      - '.github/workflows/v34-shadow-tests.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  offline-unit-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compile isolated modules
+        run: python -m py_compile v34_research/scan_health.py v34_research/divergence_timing.py
+      - name: Run offline unit tests
+        run: python -m unittest discover -s tests -p 'test_v34_shadow.py' -v
