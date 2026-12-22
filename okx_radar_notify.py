@@ -9,6 +9,24 @@ import urllib.request
 from pathlib import Path
 
 RESULT = Path("radar-result.json")
+CONFIG = Path(__file__).with_name("okx-radar-config.json")
+
+def load_config():
+    cfg = json.loads(CONFIG.read_text(encoding="utf-8"))
+    if cfg.get("schema_version") != 1 or cfg.get("schedule", {}).get("enabled") is not False:
+        raise RuntimeError("Unsupported configuration or schedule flag")
+    if cfg.get("execution", {}).get("automatic_trading") is not False:
+        raise RuntimeError("Automatic trading must remain disabled")
+    if cfg.get("engine", {}).get("version") != "V3.3" or cfg["engine"].get("rule") != "strict-v3.3-liquidity":
+        raise RuntimeError("Unsupported radar engine or rule")
+    n = cfg.get("ranking", {}).get("max_per_direction")
+    hours = cfg.get("notification", {}).get("digest_window_hours")
+    if type(n) is not int or not 1 <= n <= 30 or type(hours) is not int or hours not in (1, 2, 3, 4, 6, 8, 12, 24):
+        raise RuntimeError("Invalid ranking limit or digest window")
+    if cfg["notification"].get("provider") != "serverchan":
+        raise RuntimeError("Unsupported notification provider")
+    return cfg
+
 HORIZONS = ("long", "medium", "short")
 LABELS = {"long": "长期", "medium": "中期", "short": "短期"}
 SIDES = {"up": "看涨", "down": "看跌"}
@@ -50,6 +68,7 @@ def rank(record, side):
 
 def prepare():
     """Create stable per-window notification key; no network calls."""
+    cfg = load_config()
     status = os.environ.get("RADAR_SCAN_STATUS", "unknown")
     now = dt.datetime.now(dt.timezone.utc)
     if status == "success" and RESULT.is_file():
@@ -61,7 +80,8 @@ def prepare():
             raise RuntimeError("Snapshot missing timezone")
         snapshot = snapshot.astimezone(dt.timezone.utc)
         # One successful digest per 4-hour UTC candle window, even on manual reruns.
-        window = snapshot.strftime("%Y%m%d") + f"-{snapshot.hour // 4}"
+        hours = cfg["notification"]["digest_window_hours"]
+        window = snapshot.strftime("%Y%m%d") + f"-{snapshot.hour // hours}"
         identity = "digest-v1:" + window
     else:
         # Scan failures alert at most once per UTC day.
@@ -71,6 +91,7 @@ def prepare():
 
 
 def main():
+    cfg = load_config()
     status = os.environ.get("RADAR_SCAN_STATUS", "unknown")
     if status != "success" or not RESULT.is_file():
         send("OKX 雷达扫描异常", "独立雷达扫描失败或缺少结果文件，请查看 GitHub Actions。")
@@ -98,10 +119,11 @@ def main():
             score, grades = result
             candidates.append((score, record["instId"], grades))
         candidates.sort(key=lambda x: (-x[0], x[1]))
-        sections.append(f"### {SIDES[side]}观察榜（展示前10，符合筛选 {len(candidates)} 个）")
+        limit = cfg["ranking"]["max_per_direction"]
+        sections.append(f"### {SIDES[side]}观察榜（展示前{limit}，符合筛选 {len(candidates)} 个）")
         if not candidates:
             sections.append("本次没有满足完整四周期、流动性及方向冲突排除条件的候选。")
-        for score, symbol, grades in candidates[:10]:
+        for score, symbol, grades in candidates[:limit]:
             grade_text = " / ".join(f"{LABELS[h]}{g}" for h, g in zip(HORIZONS, grades))
             sections.append(f"- {symbol}: {grade_text}")
         sections.append("")
