@@ -1,6 +1,6 @@
 """Standalone, NOT WIRED: durable GitHub Contents API reservation ledger.
 
-Requires explicit integration approval and a scoped GITHUB_TOKEN with contents:write.
+Requires explicit integration approval and a token scoped to a separate ledger repository.
 Never calls ServerChan. Reserve before send; uncertain deliveries remain reserved.
 """
 import argparse
@@ -192,12 +192,15 @@ def main():
     parser.add_argument("--day", required=True)
     parser.add_argument("--identity", required=True)
     args = parser.parse_args()
-    token = os.environ.get("GITHUB_TOKEN", "")
-    repository = os.environ.get("GITHUB_REPOSITORY", "")
+    token = os.environ.get("RADAR_LEDGER_TOKEN", "")
+    repository = os.environ.get("RADAR_LEDGER_REPOSITORY", "")
+    source_repository = os.environ.get("GITHUB_REPOSITORY", "")
     branch = os.environ.get("RADAR_LEDGER_BRANCH", "")
     run_id = os.environ.get("GITHUB_RUN_ID", "")
-    if not token or not branch:
-        raise LedgerError("Ledger token or branch missing")
+    if not token or not repository or not source_repository or not branch:
+        raise LedgerError("Dedicated ledger token, repository, source repository or branch missing")
+    if repository.casefold() == source_repository.casefold():
+        raise LedgerError("Ledger must use a separate repository from radar code")
     result = execute(args.action, args.day, args.identity, run_id, repository, branch, token)
     print("LEDGER_STATUS", result)
     # Caller must gate ServerChan strictly on exact 'reserved' result.
