@@ -92,6 +92,15 @@ class PipelineTests(unittest.TestCase):
         self.assertNotEqual(first["report_sha256"], second["report_sha256"])
         self.assertEqual(second["receipt"]["warmup_bars"], 100)
 
+    def test_collection_readiness_blocks_short_history(self):
+        self.source.write_text(json.dumps(fixture(199)))
+        with self.assertRaises(ValueError):
+            run_frozen_research(self.source, self.report,
+                                "2026-12-22T00:00:00Z",
+                                asof_ms=199 * 900000,
+                                requested_pages=2)
+        self.assertFalse(self.report.exists())
+
     def test_collection_readiness_in_report(self):
         self.source.write_text(json.dumps(fixture()))
         result = run_frozen_research(self.source, self.report,
