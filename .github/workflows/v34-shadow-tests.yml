@@ -21,5 +21,6 @@ jobs:
       - name: Compile isolated modules
         run: python -m py_compile v34_research/scan_health.py v34_research/divergence_timing.py
       - name: Run offline unit tests
-        run: python -m unittest discover -s tests -p 'test_v34_shadow.py' -v
+        run: |
+          python -m unittest discover -s tests -p 'test_v34_shadow.py' -v
           python -m unittest discover -s tests -p 'test_v33_frozen_baseline.py' -v
