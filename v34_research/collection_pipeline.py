@@ -4,6 +4,7 @@ The caller supplies the observation cutoff and retrieval timestamp. This
 module does not schedule collection, notify, or trade.
 """
 import json
+from datetime import datetime
 from pathlib import Path
 from .okx_fetch import fetch_frozen_history
 from .asof_contract import validate_history_asof
@@ -19,6 +20,15 @@ def collect_and_freeze(symbol, timeframe, period_ms, destination,
     Does not claim provenance authenticity beyond declared public endpoint.
     Rejects future/unclosed candles before writing.
     """
+    try:
+        retrieved_dt = datetime.fromisoformat(retrieved_at_utc.replace("Z", "+00:00"))
+        if retrieved_dt.tzinfo is None or retrieved_dt.utcoffset().total_seconds() != 0:
+            raise ValueError("retrieval timestamp must be UTC")
+        retrieved_ms = int(retrieved_dt.timestamp() * 1000)
+    except (AttributeError, TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("invalid UTC retrieval timestamp") from exc
+    if type(asof_ms) is not int or asof_ms < 0 or asof_ms > retrieved_ms:
+        raise ValueError("as-of cutoff cannot exceed retrieval timestamp")
     path = Path(destination)
     if path.exists():
         raise FileExistsError("frozen fixture already exists")
