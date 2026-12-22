@@ -11,6 +11,7 @@ on:
       - 'tests/test_v34_fixture_loader.py'
       - 'tests/test_v34_provenance.py'
       - 'tests/test_v34_okx_history.py'
+      - 'tests/test_v34_warmup_replay.py'
       - '.github/workflows/v34-shadow-tests.yml'
   workflow_dispatch:
 permissions:
@@ -24,7 +25,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Compile isolated modules
-        run: python -m py_compile v34_research/scan_health.py v34_research/divergence_timing.py v34_research/event_ledger.py v34_research/replay.py v34_research/fixture_loader.py v34_research/provenance.py v34_research/okx_history.py
+        run: python -m py_compile v34_research/scan_health.py v34_research/divergence_timing.py v34_research/event_ledger.py v34_research/replay.py v34_research/fixture_loader.py v34_research/provenance.py v34_research/okx_history.py v34_research/warmup_replay.py
       - name: Run offline unit tests
         run: |
           python -m unittest discover -s tests -p 'test_v34_shadow.py' -v
@@ -34,3 +35,4 @@ jobs:
           python -m unittest discover -s tests -p 'test_v34_fixture_loader.py' -v
           python -m unittest discover -s tests -p 'test_v34_provenance.py' -v
           python -m unittest discover -s tests -p 'test_v34_okx_history.py' -v
+          python -m unittest discover -s tests -p 'test_v34_warmup_replay.py' -v
