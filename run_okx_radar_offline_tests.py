@@ -50,7 +50,7 @@ def main():
         "passed": result.wasSuccessful() and result.testsRun == count and not result.skipped,
     }
     Path("radar-offline-test-report.json").write_text(
-        json.dumps(report, indent=2) + "\\n", encoding="utf-8"
+        json.dumps(report, indent=2) + "\n", encoding="utf-8"
     )
     print(
         "OFFLINE_RESULT:",
