@@ -1,1 +1,1 @@
-{"mode":"liquidity_backtest","bar":"4H","signal":"all","min_quote_volume":1000000,"volume_bar":"15m","hist_count":3,"deep_limit":0,"backtest_days":60,"symbols":["BCH-USDT-SWAP","ZEC-USDT-SWAP","XRP-USDT-SWAP","ADA-USDT-SWAP","LINK-USDT-SWAP","DOGE-USDT-SWAP"],"request_id":"v34-expanded-candle-research-20261222-01"}
+{"mode":"multi","bar":"4H","signal":"all","min_quote_volume":1000000,"volume_bar":"15m","hist_count":3,"deep_limit":0,"symbols":[],"request_id":"auto-watch-20261222T200938+0800"}
