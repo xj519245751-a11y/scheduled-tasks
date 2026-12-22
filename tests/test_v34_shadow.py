@@ -84,6 +84,33 @@ class DivergenceTests(unittest.TestCase):
                 dif, self.period, 10 * self.period,
             )
 
+    def test_bullish_divergence_confirmation(self):
+        lows = [9, 8, 5, 8, 9, 8, 7, 4, 7, 8]
+        highs = [x + 1 for x in lows]
+        dif = [0, -1, -4, -1, 0, -1, -2, -3, -2, -1]
+        early = detect_regular_divergence(
+            "TEST", "1m", self.opens, highs, lows,
+            dif, self.period, 9 * self.period,
+        )
+        self.assertFalse(any(x["type"] == "regular_bullish" for x in early))
+        confirmed = detect_regular_divergence(
+            "TEST", "1m", self.opens, highs, lows,
+            dif, self.period, 10 * self.period,
+        )
+        bullish = [x for x in confirmed if x["type"] == "regular_bullish"]
+        self.assertEqual(len(bullish), 1)
+        self.assertEqual(bullish[0]["confirmed_close_ms"], 10 * self.period)
+
+    def test_invalid_short_series_still_rejected(self):
+        with self.assertRaises(ValueError):
+            detect_regular_divergence(
+                "TEST", "1m", [0, 60000, 120001], [2, 2, 2],
+                [1, 1, 1], [0, 0, 0], 60000, 180000,
+            )
+
+    def test_no_pivot_on_equal_neighbors(self):
+        self.assertEqual(confirmed_pivots([1, 2, 5, 5, 1, 0], True), [])
+
     def test_equal_high_is_not_divergence(self):
         highs = self.highs[:]
         highs[7] = 5
