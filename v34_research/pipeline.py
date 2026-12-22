@@ -3,6 +3,7 @@
 No network calls, notifications, orders, or production imports.
 """
 from pathlib import Path
+from datetime import datetime
 import json
 
 from .asof_contract import validate_history_asof
@@ -28,6 +29,10 @@ def run_frozen_research(fixture_path, report_path, retrieved_at_utc,
     manifest = freeze_fixture_manifest(
         path, source, retrieved_at_utc, endpoint=endpoint)
     if asof_ms is not None:
+        retrieved = datetime.fromisoformat(
+            manifest["retrieved_at_utc"].replace("Z", "+00:00"))
+        if type(asof_ms) is not int or asof_ms < 0 or asof_ms > int(retrieved.timestamp() * 1000):
+            raise ValueError("as-of cutoff exceeds declared retrieval time")
         validate_history_asof(fixture, asof_ms, min_bars=warmup_bars)
     readiness = None
     if requested_pages is not None:
