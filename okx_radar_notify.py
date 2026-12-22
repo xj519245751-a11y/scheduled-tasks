@@ -23,6 +23,9 @@ def load_config():
     hours = cfg.get("notification", {}).get("digest_window_hours")
     if type(n) is not int or not 1 <= n <= 30 or type(hours) is not int or hours not in (1, 2, 3, 4, 6, 8, 12, 24):
         raise RuntimeError("Invalid ranking limit or digest window")
+    budget = cfg["notification"].get("daily_delivery_budget")
+    if type(budget) is not int or budget != 4:
+        raise RuntimeError("This workflow currently supports exactly four daily notification slots")
     if cfg["notification"].get("provider") != "serverchan":
         raise RuntimeError("Unsupported notification provider")
     return cfg
@@ -87,6 +90,7 @@ def prepare():
         # Scan failures alert at most once per UTC day.
         identity = "scan-error-v1:" + now.strftime("%Y%m%d")
     Path(".radar-notify-key").write_text(hashlib.sha256(identity.encode()).hexdigest())
+    Path(".radar-notify-day").write_text(now.strftime("%Y%m%d"))
     print("NOTIFICATION_WINDOW_PREPARED", identity)
 
 
