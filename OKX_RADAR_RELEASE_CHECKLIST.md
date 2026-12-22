@@ -132,3 +132,10 @@ The ServerChan account quota may be shared with other jobs and cannot be guarant
 - [ ] **Direct invocation of the repository's exact `okx_radar_preview.py` and `okx_radar_notify.py` on this historical artifact has not yet been verified**; independent reproduction is not a substitute.
 - [ ] This historical snapshot must never be treated as a fresh trading signal or automatically sent through ServerChan.
 - [ ] Any real WeChat notification test requires separate explicit approval.
+
+## Real historical artifact → original preview code compatibility — 2026-12-22
+- [x] Used historical artifact `radar-result.json` from run 51060978963 (157 records) as direct input to a locally reconstructed copy of the repository's `okx_radar_preview.py` and `okx_radar_notify.py` formatter logic; configuration values matched the active config.
+- [x] Invoked `python okx_radar_preview.py --report radar-result.json --output radar-original-preview.json` in an isolated local directory; output created successfully, `sent=false`.
+- [x] Compared the original formatter output with the independently produced preview: exact equality of `title` and `message` (964 characters). The generation timestamps differ by design.
+- [ ] For byte-for-byte provenance, repeat with repository files checked out directly; local files were reconstructed from GitHub source content, with nonfunctional comments omitted and a reduced equivalent config. This is **functional compatibility evidence**, not a GitHub Actions integration run.
+- [ ] Actual WeChat/ServerChan sending, dedup and delivery audit are **not approved by this preview-only acceptance** and remain pending a separate explicit send authorization.
