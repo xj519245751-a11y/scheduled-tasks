@@ -33,5 +33,5 @@ def replay_okx_fixture(fixture, warmup_bars=DEFAULT_WARMUP_BARS):
     earliest = opens[warmup_bars - 1] + fixture["period_ms"]
     eligible = [e for e in events if e["confirmed_close_ms"] >= earliest]
     return {"status": "READY", "warmup_bars": warmup_bars,
-            "available_bars": len(candles), "events": eligible,
+            "available_bars": audit["count"], "events": eligible,
             "excluded_pre_warmup": len(events) - len(eligible)}
