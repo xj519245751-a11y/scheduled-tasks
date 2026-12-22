@@ -9,7 +9,6 @@ from .okx_fetch import fetch_frozen_history
 from .asof_contract import validate_history_asof
 from .collection_audit import assess_collection
 from .provenance import freeze_fixture_manifest
-from .report_store import save_research_report
 
 
 def collect_and_freeze(symbol, timeframe, period_ms, destination,
