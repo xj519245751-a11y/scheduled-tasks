@@ -49,3 +49,8 @@ This document defines the migration contract only. The standalone ledger program
 - The standalone ledger rejects `main`, `master`, and `okx-radar-validation` as ledger write branches, to avoid accidental state commits to existing code/scan branches. A separate state repository/branch and scoped credential are still required.
 - It checks the current UTC day again immediately before saving a reservation and after read-back verification. A midnight rollover blocks sending, even if a reservation was already written; that slot remains conservatively consumed.
 - Three more mocked offline test cases cover protected branch names and UTC rollover. These tests are authored but not executed.
+
+## Repository default-branch preflight
+- Before reading or writing state, the standalone ledger checks the repository metadata for its actual `default_branch` and refuses to use that branch as a ledger target, even if it is renamed.
+- If repository metadata is inaccessible or invalid, operations fail closed. Existing hardcoded branch guards remain as defense in depth.
+- Two additional mocked test cases cover renamed default branches and repository preflight failures. These tests are written but not executed.
