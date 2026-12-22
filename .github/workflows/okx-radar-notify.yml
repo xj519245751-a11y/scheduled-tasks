@@ -67,7 +67,7 @@ jobs:
           lookup-only: true
 
       - name: Check UTC daily notification slot 1
-        if: always() && steps.prepare.outcome == 'success' && steps.receipt.outputs.cache-hit != 'true'
+        if: always() && steps.prepare.outcome == 'success' && steps.receipt.outcome == 'success' && steps.receipt.outputs.cache-hit != 'true'
         id: slot1
         uses: actions/cache/restore@v4
         with:
@@ -76,7 +76,7 @@ jobs:
           lookup-only: true
 
       - name: Check UTC daily notification slot 2
-        if: always() && steps.prepare.outcome == 'success' && steps.receipt.outputs.cache-hit != 'true'
+        if: always() && steps.prepare.outcome == 'success' && steps.receipt.outcome == 'success' && steps.receipt.outputs.cache-hit != 'true'
         id: slot2
         uses: actions/cache/restore@v4
         with:
@@ -85,7 +85,7 @@ jobs:
           lookup-only: true
 
       - name: Check UTC daily notification slot 3
-        if: always() && steps.prepare.outcome == 'success' && steps.receipt.outputs.cache-hit != 'true'
+        if: always() && steps.prepare.outcome == 'success' && steps.receipt.outcome == 'success' && steps.receipt.outputs.cache-hit != 'true'
         id: slot3
         uses: actions/cache/restore@v4
         with:
@@ -94,7 +94,7 @@ jobs:
           lookup-only: true
 
       - name: Check UTC daily notification slot 4
-        if: always() && steps.prepare.outcome == 'success' && steps.receipt.outputs.cache-hit != 'true'
+        if: always() && steps.prepare.outcome == 'success' && steps.receipt.outcome == 'success' && steps.receipt.outputs.cache-hit != 'true'
         id: slot4
         uses: actions/cache/restore@v4
         with:
@@ -103,15 +103,28 @@ jobs:
           lookup-only: true
 
       - name: Select free daily notification slot
-        if: always() && steps.prepare.outcome == 'success' && steps.receipt.outputs.cache-hit != 'true'
+        if: always() && steps.prepare.outcome == 'success' && steps.receipt.outcome == 'success' && steps.receipt.outputs.cache-hit != 'true'
         id: budget
         env:
+          SLOT_1_OUTCOME: ${{ steps.slot1.outcome }}
+          SLOT_2_OUTCOME: ${{ steps.slot2.outcome }}
+          SLOT_3_OUTCOME: ${{ steps.slot3.outcome }}
+          SLOT_4_OUTCOME: ${{ steps.slot4.outcome }}
           SLOT_1: ${{ steps.slot1.outputs.cache-hit }}
           SLOT_2: ${{ steps.slot2.outputs.cache-hit }}
           SLOT_3: ${{ steps.slot3.outputs.cache-hit }}
           SLOT_4: ${{ steps.slot4.outputs.cache-hit }}
         shell: bash
         run: |
+          for i in 1 2 3 4; do
+            name="SLOT_${i}_OUTCOME"
+            if [ "${!name}" != "success" ]; then
+              echo "NOTIFICATION_SUPPRESSED cache lookup unavailable"
+              echo "cache_status=unavailable" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
+          echo "cache_status=ok" >> "$GITHUB_OUTPUT"
           slot=""
           for i in 1 2 3 4; do
             name="SLOT_${i}"
@@ -124,7 +137,7 @@ jobs:
           fi
 
       - name: Notify through ServerChan
-        if: always() && steps.prepare.outcome == 'success' && steps.receipt.outputs.cache-hit != 'true' && steps.budget.outputs.slot != ''
+        if: always() && steps.prepare.outcome == 'success' && steps.receipt.outcome == 'success' && steps.receipt.outputs.cache-hit != 'true' && steps.budget.outputs.slot != '' && steps.budget.outputs.cache_status == 'ok'
         id: notify
         env:
           SERVERCHAN_KEY: ${{ secrets.SERVERCHAN_KEY }}
@@ -165,6 +178,8 @@ jobs:
           SCAN: ${{ steps.scan.outcome }}
           PREPARE: ${{ steps.prepare.outcome }}
           RECEIPT_HIT: ${{ steps.receipt.outputs.cache-hit }}
+          RECEIPT_OUTCOME: ${{ steps.receipt.outcome }}
+          CACHE_STATUS: ${{ steps.budget.outputs.cache_status }}
           BUDGET_SLOT: ${{ steps.budget.outputs.slot }}
           NOTIFY: ${{ steps.notify.outcome }}
           SLOT_SAVED: ${{ steps.save_daily.outcome }}
@@ -174,8 +189,12 @@ jobs:
           status="not_attempted"
           if [ "$PREPARE" != "success" ]; then
             status="preparation_failed"
+          elif [ "$RECEIPT_OUTCOME" != "success" ]; then
+            status="cache_lookup_unavailable"
           elif [ "$RECEIPT_HIT" = "true" ]; then
             status="duplicate_suppressed"
+          elif [ "$CACHE_STATUS" = "unavailable" ]; then
+            status="cache_lookup_unavailable"
           elif [ -z "$BUDGET_SLOT" ]; then
             status="daily_budget_suppressed"
           elif [ "$NOTIFY" = "success" ] && [ "$SLOT_SAVED" = "success" ] && [ "$RECEIPT_SAVED" = "success" ]; then
@@ -194,6 +213,7 @@ jobs:
             echo "| Prepare | ${PREPARE} |"
             echo "| Notification status | ${status} |"
             echo "| Daily budget slot | ${BUDGET_SLOT:-none} |"
+            echo "| Cache lookup | ${CACHE_STATUS:-not_checked} |"
             echo "| ServerChan send step | ${NOTIFY:-skipped} |"
             echo "| Daily receipt saved | ${SLOT_SAVED:-skipped} |"
             echo "| Window receipt saved | ${RECEIPT_SAVED:-skipped} |"
