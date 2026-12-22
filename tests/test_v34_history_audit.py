@@ -46,6 +46,24 @@ class HistoryAuditTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             audit_history_fixture(data)
 
+    def test_non_mapping_candle_rejected(self):
+        data = fixture()
+        data["candles"][10] = None
+        with self.assertRaisesRegex(ValueError, "invalid candle timestamp structure"):
+            audit_history_fixture(data)
+
+    def test_missing_open_timestamp_rejected(self):
+        data = fixture()
+        del data["candles"][10]["open_ms"]
+        with self.assertRaisesRegex(ValueError, "invalid candle timestamp structure"):
+            audit_history_fixture(data)
+
+    def test_boolean_open_timestamp_rejected(self):
+        data = fixture()
+        data["candles"][10]["open_ms"] = True
+        with self.assertRaisesRegex(ValueError, "invalid candle timestamp structure"):
+            audit_history_fixture(data)
+
     def test_invalid_minimum_rejected(self):
         with self.assertRaises(ValueError):
             audit_history_fixture(fixture(), min_bars=True)
