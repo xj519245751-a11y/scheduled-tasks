@@ -124,3 +124,11 @@ The ServerChan account quota may be shared with other jobs and cannot be guarant
 - [ ] Real saved OKX scan result -> preview compatibility remains unverified.
 - [ ] Live manual notification, cache dedup, delivery quota, and audit acceptance remain unverified for the current workflow revision.
 - [ ] No scheduled scan or trading enabled; no production readiness claim.
+
+## Real historical OKX artifact preview review — 2026-12-22
+- [x] Retrieved the actual `radar-result.json` artifact (artifact ID `17546764403`) from [historical scan run 51060978963](https://github.com/xj519245751-a11y/scheduled-tasks/actions/runs/51060978963). Snapshot: `2026-12-22T12:46:14.795000+00:00`.
+- [x] Independently reproduced the notifier's qualification, opposite-direction filtering, A/B scoring and top-10 sorting on all 157 saved records, without network calls or notification delivery.
+- [x] Observed A/B/C direction records `0/247/695`; qualified directional candidates `up=18`, `down=97`. Produced local JSON preview and summary for user review.
+- [ ] **Direct invocation of the repository's exact `okx_radar_preview.py` and `okx_radar_notify.py` on this historical artifact has not yet been verified**; independent reproduction is not a substitute.
+- [ ] This historical snapshot must never be treated as a fresh trading signal or automatically sent through ServerChan.
+- [ ] Any real WeChat notification test requires separate explicit approval.
