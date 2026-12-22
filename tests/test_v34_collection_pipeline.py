@@ -2,6 +2,7 @@
 import json
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 from v34_research.collection_pipeline import collect_and_freeze
 from v34_research.provenance import verify_fixture_manifest
@@ -101,6 +102,29 @@ class CollectionPipelineTests(unittest.TestCase):
                                self.path, "2026-12-22T08:00:00+08:00",
                                200 * 900000, pages=2, opener=self.opener)
         self.assertEqual(self.calls, 0)
+
+    def test_publication_failure_leaves_no_fixture_or_temp(self):
+        with patch("v34_research.collection_pipeline.os.link",
+                   side_effect=OSError("simulated publication failure")):
+            with self.assertRaises(OSError):
+                self.collect()
+        self.assertFalse(self.path.exists())
+        self.assertEqual(list(Path(self.tmp.name).iterdir()), [])
+
+    def test_atomic_publication_temp_cleaned_on_success(self):
+        self.collect()
+        self.assertEqual(list(Path(self.tmp.name).iterdir()), [self.path])
+
+    def test_publication_race_does_not_overwrite_existing(self):
+        def concurrent_writer(src, dst):
+            Path(dst).write_text("other writer")
+            raise FileExistsError("simulated race")
+        with patch("v34_research.collection_pipeline.os.link",
+                   side_effect=concurrent_writer):
+            with self.assertRaises(FileExistsError):
+                self.collect()
+        self.assertEqual(self.path.read_text(), "other writer")
+        self.assertEqual(list(Path(self.tmp.name).iterdir()), [self.path])
 
     def test_invalid_page_count_no_file(self):
         with self.assertRaises(ValueError):
