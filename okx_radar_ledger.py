@@ -77,8 +77,17 @@ def validate(document, day):
 
 
 def verify_branch(repository, branch, token):
-    url = ("https://api.github.com/repos/" + repository + "/branches/"
-           + urllib.parse.quote(branch, safe=""))
+    """Check repository default branch and state branch before any ledger writes."""
+    repo_url = "https://api.github.com/repos/" + repository
+    repo_status, repo_info = api("GET", repo_url, token)
+    if repo_status != 200 or not isinstance(repo_info, dict):
+        raise LedgerError("Ledger repository unavailable or inaccessible")
+    default_branch = repo_info.get("default_branch")
+    if not isinstance(default_branch, str) or not default_branch:
+        raise LedgerError("Cannot verify repository default branch")
+    if branch == default_branch:
+        raise LedgerError("Ledger must not write to repository default branch")
+    url = (repo_url + "/branches/" + urllib.parse.quote(branch, safe=""))
     status, payload = api("GET", url, token)
     if status != 200 or not isinstance(payload, dict) or payload.get("name") != branch:
         raise LedgerError("Ledger branch unavailable or inaccessible")
