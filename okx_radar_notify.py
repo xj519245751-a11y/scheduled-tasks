@@ -1,4 +1,6 @@
 """Read-only V3.3 research digest delivered through ServerChan."""
+import datetime as dt
+import hashlib
 import json
 import os
 import sys
@@ -45,6 +47,28 @@ def rank(record, side):
     if score == 0:
         return None
     return score, grades
+
+def prepare():
+    """Create stable per-window notification key; no network calls."""
+    status = os.environ.get("RADAR_SCAN_STATUS", "unknown")
+    now = dt.datetime.now(dt.timezone.utc)
+    if status == "success" and RESULT.is_file():
+        report = json.loads(RESULT.read_text(encoding="utf-8"))
+        if report.get("engine") != "V3.3" or report.get("rule") != "strict-v3.3-liquidity" or report.get("config", {}).get("mode") != "multi":
+            raise RuntimeError("Unexpected radar output")
+        snapshot = dt.datetime.fromisoformat(report["snapshot_utc"].replace("Z", "+00:00"))
+        if snapshot.tzinfo is None:
+            raise RuntimeError("Snapshot missing timezone")
+        snapshot = snapshot.astimezone(dt.timezone.utc)
+        # One successful digest per 4-hour UTC candle window, even on manual reruns.
+        window = snapshot.strftime("%Y%m%d") + f"-{snapshot.hour // 4}"
+        identity = "digest-v1:" + window
+    else:
+        # Scan failures alert at most once per UTC day.
+        identity = "scan-error-v1:" + now.strftime("%Y%m%d")
+    Path(".radar-notify-key").write_text(hashlib.sha256(identity.encode()).hexdigest())
+    print("NOTIFICATION_WINDOW_PREPARED", identity)
+
 
 def main():
     status = os.environ.get("RADAR_SCAN_STATUS", "unknown")
@@ -100,7 +124,12 @@ def main():
 
 if __name__ == "__main__":
     try:
-        main()
+        if len(sys.argv) == 2 and sys.argv[1] == "--prepare":
+            prepare()
+        elif len(sys.argv) == 2 and sys.argv[1] == "--send":
+            main()
+        else:
+            raise RuntimeError("Specify --prepare or --send")
     except Exception as exc:
         print("NOTIFICATION_FAILED:", type(exc).__name__, file=sys.stderr)
         sys.exit(1)
