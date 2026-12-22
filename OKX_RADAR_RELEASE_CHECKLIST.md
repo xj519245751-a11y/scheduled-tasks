@@ -139,3 +139,11 @@ The ServerChan account quota may be shared with other jobs and cannot be guarant
 - [x] Compared the original formatter output with the independently produced preview: exact equality of `title` and `message` (964 characters). The generation timestamps differ by design.
 - [ ] For byte-for-byte provenance, repeat with repository files checked out directly; local files were reconstructed from GitHub source content, with nonfunctional comments omitted and a reduced equivalent config. This is **functional compatibility evidence**, not a GitHub Actions integration run.
 - [ ] Actual WeChat/ServerChan sending, dedup and delivery audit are **not approved by this preview-only acceptance** and remain pending a separate explicit send authorization.
+
+## Closeout review and stale-snapshot safety — 2026-12-22
+- [x] Historical live scan and ServerChan provider acceptance confirmed by run 51060978963; **this predates** cache dedup and audit changes.
+- [x] Added fail-closed UTC day/window/future snapshot guard to `okx_radar_notify.py --prepare`; offline historical previews remain supported through `--send` interception in the preview module.
+- [x] Added two network-free tests for stale and future snapshots, bringing the authored suite to **48 cases**.
+- [ ] **48-case revision not yet executed**; previous 46/46 PASS applies only to older commit. No workflow started and no WeChat notification sent.
+- [ ] Current cache-based 4/day budget is best-effort, not a strict guarantee; durable ledger integration requires explicit credential/repository authorization.
+- [ ] New manual notification workflow's cache dedup and audit statuses have not been verified by an actual current-workflow run.
