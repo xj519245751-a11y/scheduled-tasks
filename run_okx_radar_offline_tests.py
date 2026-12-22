@@ -7,6 +7,8 @@ Does not execute the OKX scanner, send notifications or start workflows.\nThe pr
 No credentials required. Exits nonzero on any failure.
 """
 import os
+import json
+import datetime as dt
 import socket
 import sys
 import unittest
@@ -35,6 +37,21 @@ def main():
         raise RuntimeError("No offline tests were discovered")
     print("OFFLINE_ONLY: network blocked; tests discovered:", count, flush=True)
     result = unittest.TextTestRunner(verbosity=2).run(suite)
+    report = {
+        "schema_version": 1,
+        "mode": "offline_only",
+        "network_blocked": True,
+        "generated_utc": dt.datetime.now(dt.timezone.utc).isoformat(),
+        "expected": count,
+        "executed": result.testsRun,
+        "failures": len(result.failures),
+        "errors": len(result.errors),
+        "skipped": len(result.skipped),
+        "passed": result.wasSuccessful() and result.testsRun == count and not result.skipped,
+    }
+    Path("radar-offline-test-report.json").write_text(
+        json.dumps(report, indent=2) + "\\n", encoding="utf-8"
+    )
     print(
         "OFFLINE_RESULT:",
         "PASS" if result.wasSuccessful() else "FAIL",
@@ -43,7 +60,7 @@ def main():
         "errors=", len(result.errors),
         flush=True,
     )
-    return 0 if result.wasSuccessful() and result.testsRun == count else 1
+    return 0 if report["passed"] else 1
 
 
 if __name__ == "__main__":
