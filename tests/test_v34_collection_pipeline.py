@@ -69,6 +69,16 @@ class CollectionPipelineTests(unittest.TestCase):
             self.collect(min_bars=201)
         self.assertFalse(self.path.exists())
 
+    def test_existing_file_never_calls_opener(self):
+        self.path.write_text("protected")
+        def forbidden(*args, **kwargs):
+            raise AssertionError("existing file must block network")
+        with self.assertRaises(FileExistsError):
+            collect_and_freeze("BTC-USDT-SWAP", "15m", 900000,
+                               self.path, "2026-12-22T00:00:00Z",
+                               200 * 900000, pages=2, opener=forbidden)
+        self.assertEqual(self.path.read_text(), "protected")
+
     def test_invalid_page_count_no_file(self):
         with self.assertRaises(ValueError):
             collect_and_freeze("BTC-USDT-SWAP", "15m", 900000,
