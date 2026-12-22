@@ -79,3 +79,9 @@ The ServerChan account quota may be shared with other jobs and cannot be guarant
 - Python compile step and network-blocked unittest step both passed; permissions were `contents: read`.
 - This confirms only the 31 mocked/offline unit tests, not live GitHub Contents writes, actual ServerChan delivery, OKX scanning, cache-to-ledger migration, or schedule readiness.
 - Earlier unchecked items referring to offline test execution are superseded by this verified run; live integration and operational acceptance remain pending.
+
+## Post-baseline hardening — pending offline rerun
+- Added UTC-day guards before and after the `accept` write, and run-owner verification on acceptance readback.
+- Added two mocked tests: rollover before acceptance write leaves reservation unchanged; rollover after acceptance readback fails closed even though acceptance may have persisted.
+- Baseline 31/31 pass applies only to earlier commit `6ddfa72910ef7be03d59436b0a5f9657f4fcfad1`. The current 33-test source has **not yet been executed**. Do not mark the current revision validated until a new offline-only run is inspected.
+- No production ledger integration, credentials, scheduled scanning, or notification sending enabled.
