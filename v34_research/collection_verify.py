@@ -1,6 +1,7 @@
 """Verification of frozen research collection evidence before replay."""
 from pathlib import Path
 import json
+from datetime import datetime
 from .provenance import verify_fixture_manifest
 from .readiness import research_readiness
 
@@ -17,6 +18,10 @@ def verify_frozen_collection(path, manifest, asof_ms, requested_pages,
         raise ValueError("expected declared public OKX source")
     if not verify_fixture_manifest(path, manifest):
         raise ValueError("frozen fixture checksum mismatch")
+    retrieved = datetime.fromisoformat(
+        manifest["retrieved_at_utc"].replace("Z", "+00:00"))
+    if type(asof_ms) is not int or asof_ms < 0 or asof_ms > int(retrieved.timestamp() * 1000):
+        raise ValueError("as-of cutoff exceeds declared retrieval time")
     fixture = json.loads(Path(path).read_bytes())
     if fixture.get("source") != "okx-public-rest":
         raise ValueError("fixture source does not match manifest")
