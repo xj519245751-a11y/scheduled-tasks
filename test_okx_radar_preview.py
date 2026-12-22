@@ -42,13 +42,46 @@ class PreviewTests(unittest.TestCase):
             source = Path(folder) / "radar-result.json"
             target = Path(folder) / "preview.json"
             source.write_text(json.dumps(sample_report()), encoding="utf-8")
-            with patch.object(notifier, "send", side_effect=AssertionError("real send forbidden")):
+            # Patch the actual network primitive: preview temporarily replaces
+            # notifier.send, so patching send alone would not prove isolation.
+            with patch("urllib.request.urlopen", side_effect=AssertionError("network forbidden")) as network:
                 result = preview(source, target)
+            network.assert_not_called()
             self.assertFalse(result["sent"])
             self.assertEqual(result["mode"], "offline_preview")
             self.assertIn("TEST-USDT-SWAP", result["message"])
             self.assertIn("长期A", result["message"])
             self.assertEqual(json.loads(target.read_text(encoding="utf-8"))["sent"], False)
+
+    def test_preview_restores_notifier_and_environment(self):
+        import os
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / "radar-result.json"
+            target = Path(folder) / "preview.json"
+            source.write_text(json.dumps(sample_report()), encoding="utf-8")
+            old_result, old_send = notifier.RESULT, notifier.send
+            with patch.dict(os.environ, {"RADAR_SCAN_STATUS": "failure"}):
+                preview(source, target)
+                self.assertEqual(os.environ["RADAR_SCAN_STATUS"], "failure")
+            self.assertIs(notifier.RESULT, old_result)
+            self.assertIs(notifier.send, old_send)
+
+    def test_preview_preserves_original_after_render_error(self):
+        import os
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / "radar-result.json"
+            target = Path(folder) / "preview.json"
+            report = sample_report()
+            report["records"] = []
+            source.write_text(json.dumps(report), encoding="utf-8")
+            old_result, old_send = notifier.RESULT, notifier.send
+            with patch.dict(os.environ, {"RADAR_SCAN_STATUS": "failure"}):
+                with self.assertRaises(RuntimeError):
+                    preview(source, target)
+                self.assertEqual(os.environ["RADAR_SCAN_STATUS"], "failure")
+            self.assertIs(notifier.RESULT, old_result)
+            self.assertIs(notifier.send, old_send)
+            self.assertFalse(target.exists())
 
     def test_missing_result_fails_without_artifact(self):
         with tempfile.TemporaryDirectory() as folder:
