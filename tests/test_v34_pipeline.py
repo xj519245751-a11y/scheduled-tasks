@@ -71,6 +71,27 @@ class PipelineTests(unittest.TestCase):
                                      asof_ms=200 * 900000)
         self.assertEqual(result["asof_ms"], 200 * 900000)
 
+    def test_asof_changes_persisted_report_digest(self):
+        self.source.write_text(json.dumps(fixture()))
+        first = run_frozen_research(self.source, self.report,
+                                    "2026-12-22T00:00:00Z",
+                                    asof_ms=200 * 900000)
+        second = run_frozen_research(self.source, self.report,
+                                     "2026-12-22T00:00:00Z",
+                                     asof_ms=201 * 900000)
+        self.assertNotEqual(first["report_sha256"], second["report_sha256"])
+        self.assertNotEqual(first["receipt_sha256"], second["receipt_sha256"])
+        self.assertEqual(second["report"]["asof_ms"], 201 * 900000)
+
+    def test_warmup_changes_report_digest(self):
+        self.source.write_text(json.dumps(fixture()))
+        first = run_frozen_research(self.source, self.report,
+                                    "2026-12-22T00:00:00Z", warmup_bars=200)
+        second = run_frozen_research(self.source, self.report,
+                                     "2026-12-22T00:00:00Z", warmup_bars=100)
+        self.assertNotEqual(first["report_sha256"], second["report_sha256"])
+        self.assertEqual(second["receipt"]["warmup_bars"], 100)
+
     def test_receipt_reproducible(self):
         first = self.run_pipeline(fixture())
         second = self.run_pipeline(fixture())
