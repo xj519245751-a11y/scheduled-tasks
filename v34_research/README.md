@@ -17,7 +17,14 @@ access are performed.
   metadata; a fingerprint does not prove upstream authenticity.
 - `okx_history.py`: offline conversion of OKX-shaped public history responses
   and causal EMA12/EMA26 DIF. It performs **no HTTP requests**.
-- `warmup_replay.py`: research replay with default 200-bar warm-up gate.
+- `warmup_replay.py`: research replay with default 200-bar warm-up gate;
+  it now invokes the strict OHLC quality audit before any early return.
+- `history_audit.py`: reject invalid OHLC, nonfinite values, gaps and
+  incompatible timeframe intervals before replay.
+- `history_pages.py`: offline merging of frozen OKX history pages, rejecting
+  conflicting overlaps and gaps.
+- `okx_fetch.py`: explicitly invoked, bounded read-only public history
+  retrieval; never imported or run by production workflows.
 - `timeframe_contract.py`: fixed-duration contract for 15m, 1H, 4H and
   1D radar bars. The warm-up replay now checks interval continuity before
   classifying short histories, so malformed data cannot be mislabeled as
@@ -35,6 +42,9 @@ python -m unittest discover -s tests -p 'test_v34_provenance.py' -v
 python -m unittest discover -s tests -p 'test_v34_okx_history.py' -v
 python -m unittest discover -s tests -p 'test_v34_warmup_replay.py' -v
 python -m unittest discover -s tests -p 'test_v34_timeframe_contract.py' -v
+python -m unittest discover -s tests -p 'test_v34_history_pages.py' -v
+python -m unittest discover -s tests -p 'test_v34_okx_fetch.py' -v
+python -m unittest discover -s tests -p 'test_v34_history_audit.py' -v
 ```
 
 The V3.3 freeze suite pins the engine's Git blob and deterministic grading
