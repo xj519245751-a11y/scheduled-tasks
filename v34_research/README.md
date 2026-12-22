@@ -78,3 +78,14 @@ called by this research package.
   audit, production-grade outbox, or shadow-live validation is complete.
 - Never alter A/B/C grading, production liquidity filters, schedules,
   notifications, or trading without a separate explicit authorization.
+
+## Reproducible offline pipeline
+
+`v34_research.pipeline.run_frozen_research` accepts an already frozen JSON
+fixture, saves a canonical research-only report and binds the fixture SHA256,
+optional `asof_ms` cutoff, and `warmup_bars` into the saved report and receipt.
+Changing these research assumptions changes the report checksum. A fixture
+source declaration or checksum alone does **not** authenticate the exchange.
+No network calls, trading orders, production alerts, or schedules are made by
+this offline pipeline. `okx_fetch.fetch_frozen_history` is a separate,
+explicitly invoked read-only network adapter.
