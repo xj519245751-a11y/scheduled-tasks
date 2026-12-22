@@ -19,6 +19,9 @@ def collect_and_freeze(symbol, timeframe, period_ms, destination,
     Does not claim provenance authenticity beyond declared public endpoint.
     Rejects future/unclosed candles before writing.
     """
+    path = Path(destination)
+    if path.exists():
+        raise FileExistsError("frozen fixture already exists")
     kwargs = {} if opener is None else {"opener": opener}
     fixture = fetch_frozen_history(symbol, timeframe, period_ms,
                                    pages=pages, **kwargs)
@@ -26,9 +29,6 @@ def collect_and_freeze(symbol, timeframe, period_ms, destination,
     quality = assess_collection(fixture, pages, min_bars=min_bars)
     if not quality["history_sufficient"]:
         raise ValueError("insufficient confirmed history for research")
-    path = Path(destination)
-    if path.exists():
-        raise FileExistsError("frozen fixture already exists")
     raw = (json.dumps(fixture, sort_keys=True, separators=(",", ":"),
                       allow_nan=False) + "\n").encode("utf-8")
     path.parent.mkdir(parents=True, exist_ok=True)
