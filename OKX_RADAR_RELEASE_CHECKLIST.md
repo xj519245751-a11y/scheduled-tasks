@@ -115,3 +115,12 @@ The ServerChan account quota may be shared with other jobs and cannot be guarant
 - [x] Synthetic preview is asserted to contain the fixture symbol and `sent=false`; it does not scan OKX or call ServerChan.
 - [ ] Execute current 46-case suite via an explicitly authorized offline-only workflow and verify artifact contents and run logs. **No new workflow was started as part of this update.**
 - [ ] Inspect preview generated from an actual saved radar result separately; synthetic fixture is not real-market acceptance evidence.
+
+## VERIFIED offline acceptance — 2026-12-22 (latest)
+- [x] GitHub Actions [run 51081223012](https://github.com/xj519245751-a11y/scheduled-tasks/actions/runs/51081223012) completed successfully on commit `1e8d592782e8414f5630a6cf54a5d672aa8ea287`.
+- [x] Inspected job 157726573365 logs: `OFFLINE_ONLY: network blocked; tests discovered: 46`; `Ran 46 tests in 0.010s`; `OK`; `OFFLINE_RESULT: PASS tests= 46 failures= 0 errors= 0`.
+- [x] Synthetic digest preview acceptance: `PREVIEW_ACCEPTANCE: PASS; sent=false`.
+- [x] Artifact `okx-radar-offline-acceptance` uploaded (artifact ID `17555528768`, 7-day retention configured).
+- [ ] Real saved OKX scan result -> preview compatibility remains unverified.
+- [ ] Live manual notification, cache dedup, delivery quota, and audit acceptance remain unverified for the current workflow revision.
+- [ ] No scheduled scan or trading enabled; no production readiness claim.
