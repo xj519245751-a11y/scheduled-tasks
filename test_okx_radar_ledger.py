@@ -146,6 +146,30 @@ class LedgerTests(unittest.TestCase):
                 self.execute("reserve")
             self.assertIsNone(self.storage)
 
+    def test_accept_rollover_blocks_update(self):
+        with patch.object(ledger, "api", side_effect=self.fake_api):
+            self.assertEqual(self.execute("reserve"), "reserved")
+            revision = self.storage_revision
+            with patch.object(ledger, "require_current_day", side_effect=ledger.LedgerError("UTC rollover")):
+                with self.assertRaises(ledger.LedgerError):
+                    self.execute("accept")
+            self.assertEqual(self.storage_revision, revision)
+            self.assertEqual(self.storage["reservations"][0]["status"], "reserved")
+
+    def test_accept_readback_rollover_fails_closed(self):
+        with patch.object(ledger, "api", side_effect=self.fake_api):
+            self.assertEqual(self.execute("reserve"), "reserved")
+            checks = {"count": 0}
+            def rollover_on_second_check(day):
+                checks["count"] += 1
+                if checks["count"] == 2:
+                    raise ledger.LedgerError("UTC rollover")
+            with patch.object(ledger, "require_current_day", side_effect=rollover_on_second_check):
+                with self.assertRaises(ledger.LedgerError):
+                    self.execute("accept")
+            self.assertEqual(self.storage["reservations"][0]["status"], "accepted")
+            self.assertEqual(checks["count"], 2)
+
     def test_failed_accept_update_keeps_reservation(self):
         with patch.object(ledger, "api", side_effect=self.fake_api):
             self.assertEqual(self.execute("reserve"), "reserved")
