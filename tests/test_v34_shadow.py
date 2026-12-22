@@ -28,6 +28,25 @@ class HealthTests(unittest.TestCase):
         self.assertEqual(summarize_scan_health(0, 0, completed=True).status,
                          ScanStatus.FAILED)
 
+    def test_partial_even_if_all_records_processed_but_detail_failed(self):
+        result = summarize_scan_health(
+            155, 155, detail_errors=2, completed=True,
+        )
+        self.assertEqual(result.status, ScanStatus.PARTIAL)
+        self.assertEqual(result.missing, 0)
+        self.assertIn("detail errors: 2", result.reasons)
+
+    def test_fatal_error_precedes_completion(self):
+        result = summarize_scan_health(
+            155, 154, fatal_error="upstream unavailable", completed=True,
+        )
+        self.assertEqual(result.status, ScanStatus.FAILED)
+        self.assertIn("upstream unavailable", result.reasons)
+
+    def test_bool_counts_are_not_valid_integers(self):
+        with self.assertRaises(ValueError):
+            summarize_scan_health(True, 1, completed=True)
+
     def test_invalid_counts(self):
         with self.assertRaises(ValueError):
             summarize_scan_health(3, 4)
