@@ -57,6 +57,18 @@ class WarmupReplayTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             replay_okx_fixture(data)
 
+    def test_invalid_ohlc_rejected_before_short_history(self):
+        data = fixture(100)
+        data["candles"][20]["close"] = float("nan")
+        with self.assertRaises(ValueError):
+            replay_okx_fixture(data)
+
+    def test_inverted_ohlc_rejected_before_replay(self):
+        data = fixture(200)
+        data["candles"][20]["low"] = 200.0
+        with self.assertRaises(ValueError):
+            replay_okx_fixture(data)
+
     def test_custom_warmup(self):
         self.assertEqual(
             replay_okx_fixture(fixture(50), warmup_bars=50)["status"],
