@@ -82,6 +82,11 @@ def prepare():
         if snapshot.tzinfo is None:
             raise RuntimeError("Snapshot missing timezone")
         snapshot = snapshot.astimezone(dt.timezone.utc)
+        # Sending stale/future reports is unsafe. Offline preview uses main(),
+        # not prepare(), and can still render historical snapshots.
+        hours = cfg["notification"]["digest_window_hours"]
+        if snapshot.date() != now.date() or snapshot.hour // hours != now.hour // hours or snapshot > now:
+            raise RuntimeError("Stale, future, or cross-window radar snapshot")
         # One successful digest per 4-hour UTC candle window, even on manual reruns.
         hours = cfg["notification"]["digest_window_hours"]
         window = snapshot.strftime("%Y%m%d") + f"-{snapshot.hour // hours}"
