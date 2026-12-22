@@ -44,3 +44,8 @@ This document defines the migration contract only. The standalone ledger program
 - `okx_radar_ledger_identity.py` is standalone and fails closed on stale, future, or cross-window snapshots.
 - `test_okx_radar_ledger_identity.py` adds seven offline test cases; tests have been authored but **not run**.
 - The current notifier's cache preparation is unchanged. The new freshness restriction applies only if the ledger bridge is explicitly integrated later.
+
+## Additional source-level safeguards
+- The standalone ledger rejects `main`, `master`, and `okx-radar-validation` as ledger write branches, to avoid accidental state commits to existing code/scan branches. A separate state repository/branch and scoped credential are still required.
+- It checks the current UTC day again immediately before saving a reservation and after read-back verification. A midnight rollover blocks sending, even if a reservation was already written; that slot remains conservatively consumed.
+- Three more mocked offline test cases cover protected branch names and UTC rollover. These tests are authored but not executed.
