@@ -94,6 +94,25 @@ class LedgerTests(unittest.TestCase):
             with self.assertRaises(ledger.LedgerError):
                 self.execute("accept", run_id="456")
 
+    def test_reject_main_branch_without_network(self):
+        with patch.object(ledger, "api", side_effect=AssertionError("network must not be used")):
+            with self.assertRaises(ledger.LedgerError):
+                ledger.execute("reserve", self.day, self.identity, "123",
+                               self.repo, "main", self.token)
+
+    def test_reject_scan_branch_without_network(self):
+        with patch.object(ledger, "api", side_effect=AssertionError("network must not be used")):
+            with self.assertRaises(ledger.LedgerError):
+                ledger.execute("reserve", self.day, self.identity, "123",
+                               self.repo, "okx-radar-validation", self.token)
+
+    def test_day_rollover_blocks_reservation(self):
+        with patch.object(ledger, "api", side_effect=self.fake_api):
+            with patch.object(ledger, "require_current_day", side_effect=ledger.LedgerError("UTC rollover")):
+                with self.assertRaises(ledger.LedgerError):
+                    self.execute("reserve")
+            self.assertIsNone(self.storage)
+
     def test_reject_other_day(self):
         yesterday = (dt.datetime.now(dt.timezone.utc).date() - dt.timedelta(days=1)).isoformat()
         with patch.object(ledger, "api", side_effect=self.fake_api):
