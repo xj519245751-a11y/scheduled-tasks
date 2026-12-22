@@ -54,7 +54,7 @@ def main():
     )
     print(
         "OFFLINE_RESULT:",
-        "PASS" if result.wasSuccessful() else "FAIL",
+        "PASS" if report["passed"] else "FAIL",
         "tests=", result.testsRun,
         "failures=", len(result.failures),
         "errors=", len(result.errors),
