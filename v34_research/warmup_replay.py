@@ -1,7 +1,7 @@
 """Warm-up-aware offline divergence research; production grades untouched."""
 from .okx_history import add_causal_macd_dif
 from .replay import replay_confirmed_candles
-from .timeframe_contract import check_candle_continuity
+from .history_audit import audit_history_fixture
 
 DEFAULT_WARMUP_BARS = 200
 
@@ -17,16 +17,10 @@ def replay_okx_fixture(fixture, warmup_bars=DEFAULT_WARMUP_BARS):
         raise ValueError("warmup_bars must be an integer >=35")
     if not isinstance(fixture, dict):
         raise ValueError("fixture must be a dict")
-    candles = fixture.get("candles")
-    if not isinstance(candles, list):
-        raise ValueError("candles required")
-    # Reject malformed or mismatched history even when it is too short to
-    # satisfy warm-up. Never treat invalid data as mere insufficient history.
-    opens = [c["open_ms"] for c in candles]
-    check_candle_continuity(opens, fixture["timeframe"], fixture["period_ms"])
-    if len(candles) < warmup_bars:
+    audit = audit_history_fixture(fixture, min_bars=warmup_bars)
+    if audit["status"] == "INSUFFICIENT_WARMUP":
         return {"status": "INSUFFICIENT_WARMUP", "warmup_bars": warmup_bars,
-                "available_bars": len(candles), "events": []}
+                "available_bars": audit["count"], "events": []}
     enriched = add_causal_macd_dif(fixture)
     opens = [c["open_ms"] for c in enriched["candles"]]
     events = replay_confirmed_candles(
