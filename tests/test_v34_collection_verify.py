@@ -45,7 +45,7 @@ class CollectionVerificationTests(unittest.TestCase):
 
     def test_source_disagreement_rejected(self):
         self.fixture["source"] = "synthetic"
-        self.save()
+        self.path.write_text(json.dumps(self.fixture))
         with self.assertRaises(ValueError):
             self.verify()
 
