@@ -3,7 +3,6 @@
 Mocks GitHub API calls. Does not access GitHub, ServerChan or OKX.
 Run locally when user authorizes static/offline acceptance.
 """
-import copy
 import datetime as dt
 import unittest
 from unittest.mock import patch
@@ -20,6 +19,7 @@ class LedgerTests(unittest.TestCase):
         self.branch = "radar-ledger-state"
         self.token = "fake-test-token"
         self.storage = None
+        self.storage_revision = 0
 
     def fake_api(self, method, url, token, payload=None):
         if method == "GET" and url.rstrip("/") == "https://api.github.com/repos/" + self.repo:
@@ -34,14 +34,20 @@ class LedgerTests(unittest.TestCase):
             return 200, {
                 "type": "file",
                 "encoding": "base64",
-                "sha": "a" * 40,
+                "sha": f"{self.storage_revision:040x}",
                 "content": base64.b64encode(json.dumps(self.storage).encode()).decode(),
             }
         if method == "PUT":
             import base64
             import json
+            if self.storage is None:
+                if "sha" in payload:
+                    return 409, None
+            elif payload.get("sha") != f"{self.storage_revision:040x}":
+                return 409, None
             self.storage = json.loads(base64.b64decode(payload["content"]).decode())
-            return 201, {}
+            self.storage_revision += 1
+            return (201 if self.storage_revision == 1 else 200), {}
         raise AssertionError("Unexpected API call")
 
     def execute(self, action, identity=None, run_id="123"):
@@ -222,6 +228,35 @@ class LedgerTests(unittest.TestCase):
                 with patch.object(ledger, "api", side_effect=AssertionError("network not allowed")):
                     with self.assertRaises(ledger.LedgerError):
                         ledger.main()
+
+    def test_mock_rejects_stale_sha(self):
+        with patch.object(ledger, "api", side_effect=self.fake_api):
+            self.assertEqual(self.execute("reserve"), "reserved")
+            self.assertEqual(self.storage_revision, 1)
+            import base64
+            import json
+            url = "https://api.github.com/repos/" + self.repo + "/contents/okx-radar-ledger/" + self.day + ".json"
+            stale_payload = {
+                "branch": self.branch, "message": "stale test",
+                "sha": "0" * 40,
+                "content": base64.b64encode(json.dumps(self.storage).encode()).decode(),
+            }
+            status, _ = ledger.api("PUT", url, self.token, stale_payload)
+            self.assertEqual(status, 409)
+            self.assertEqual(self.storage_revision, 1)
+
+    def test_mock_requires_sha_for_existing_file(self):
+        with patch.object(ledger, "api", side_effect=self.fake_api):
+            self.assertEqual(self.execute("reserve"), "reserved")
+            import base64
+            import json
+            url = "https://api.github.com/repos/" + self.repo + "/contents/okx-radar-ledger/" + self.day + ".json"
+            status, _ = ledger.api("PUT", url, self.token, {
+                "branch": self.branch, "message": "missing sha",
+                "content": base64.b64encode(json.dumps(self.storage).encode()).decode(),
+            })
+            self.assertEqual(status, 409)
+            self.assertEqual(self.storage_revision, 1)
 
     def test_reject_other_day(self):
         yesterday = (dt.datetime.now(dt.timezone.utc).date() - dt.timedelta(days=1)).isoformat()
