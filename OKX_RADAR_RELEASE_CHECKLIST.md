@@ -72,3 +72,10 @@ The ServerChan account quota may be shared with other jobs and cannot be guarant
 - [ ] Runner disables socket connect, connect_ex, create_connection, and DNS lookup; imports only ledger unit tests, not the scanner or notifier.
 - [ ] Capture actual `OFFLINE_RESULT` output and failures before marking the 31 authored cases as passed.
 - [ ] A runner file committed to GitHub is not evidence that tests executed; no GitHub Actions run was triggered.
+
+## Verified offline acceptance result — 2026-12-22
+- GitHub Actions manual-only offline workflow run [51077294774](https://github.com/xj519245751-a11y/scheduled-tasks/actions/runs/51077294774) completed successfully against commit `6ddfa72910ef7be03d59436b0a5f9657f4fcfad1`.
+- Log evidence: `OFFLINE_ONLY: network blocked; tests discovered: 31`; `Ran 31 tests in 0.009s`; `OK`; `OFFLINE_RESULT: PASS tests= 31 failures= 0 errors= 0`.
+- Python compile step and network-blocked unittest step both passed; permissions were `contents: read`.
+- This confirms only the 31 mocked/offline unit tests, not live GitHub Contents writes, actual ServerChan delivery, OKX scanning, cache-to-ledger migration, or schedule readiness.
+- Earlier unchecked items referring to offline test execution are superseded by this verified run; live integration and operational acceptance remain pending.
