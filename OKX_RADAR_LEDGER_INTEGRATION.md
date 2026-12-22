@@ -54,3 +54,9 @@ This document defines the migration contract only. The standalone ledger program
 - Before reading or writing state, the standalone ledger checks the repository metadata for its actual `default_branch` and refuses to use that branch as a ledger target, even if it is renamed.
 - If repository metadata is inaccessible or invalid, operations fail closed. Existing hardcoded branch guards remain as defense in depth.
 - Two additional mocked test cases cover renamed default branches and repository preflight failures. These tests are written but not executed.
+
+## Dedicated ledger CLI credential contract
+- Standalone CLI now requires `RADAR_LEDGER_REPOSITORY`, `RADAR_LEDGER_TOKEN`, `RADAR_LEDGER_BRANCH`, `GITHUB_REPOSITORY` (source repository), and `GITHUB_RUN_ID`.
+- It rejects a target repository equal to the source repository (case-insensitive) and never falls back to the default `GITHUB_TOKEN`.
+- The target repository and token do not exist yet; this is a source-level safeguard, not a permission grant or live integration.
+- Two offline tests cover same-repository rejection and missing dedicated token. Authored, not executed.
