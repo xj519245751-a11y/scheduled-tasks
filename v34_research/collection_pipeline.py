@@ -4,6 +4,8 @@ The caller supplies the observation cutoff and retrieval timestamp. This
 module does not schedule collection, notify, or trade.
 """
 import json
+import os
+import tempfile
 from datetime import datetime
 from pathlib import Path
 from .okx_fetch import fetch_frozen_history
@@ -42,9 +44,18 @@ def collect_and_freeze(symbol, timeframe, period_ms, destination,
     raw = (json.dumps(fixture, sort_keys=True, separators=(",", ":"),
                       allow_nan=False) + "\n").encode("utf-8")
     path.parent.mkdir(parents=True, exist_ok=True)
-    # Exclusive create prevents silently overwriting historical evidence.
-    with path.open("xb") as stream:
-        stream.write(raw)
+    # Write a complete fsynced temp file, then publish without overwriting.
+    fd, temporary = tempfile.mkstemp(prefix=".v34-fixture-", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(raw)
+            stream.flush()
+            os.fsync(stream.fileno())
+        # Atomic no-overwrite publication on the same filesystem.
+        os.link(temporary, path)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
     manifest = freeze_fixture_manifest(
         path, "okx-public-rest", retrieved_at_utc,
         endpoint="https://www.okx.com/api/v5/market/history-candles")
