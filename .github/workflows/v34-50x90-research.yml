@@ -1,0 +1,29 @@
+name: V3.4 Independent 50x90 OKX Research
+on:
+  push:
+    branches: [v34-shadow-foundation-20261222]
+    paths:
+      - 'v34_research/run_50x90.py'
+      - '.github/workflows/v34-50x90-research.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  research:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Fetch official OKX 4H history and run 50x90 research
+        run: python v34_research/run_50x90.py
+      - name: Upload frozen candles and full audit
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: v34-50x90-research-results
+          path: v34_research/results/
+          retention-days: 30
+          if-no-files-found: warn
